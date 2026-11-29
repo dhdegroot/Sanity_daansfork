@@ -39,17 +39,18 @@ Every data row must have exactly one gene ID followed by one value per cell; San
 The count matrix can be compressed with gzip (with `.tsv.gz` extension).
 
 * `-f`: (Alternatively) Matrix Market File Format: Sparse matrix of UMI counts. Automatically recognized by `.mtx` extension of the input file. Example: `matrix.mtx` by cellranger 2.1.0 and 3.1.0 (10x Genomics). (`'path/to/text_file.mtx'`)
-**Important**: MTX file should be sorted by row (gene) indices! If not then you can use `sort_mtx_by_row.py` script in the `Sanity/scripts` folder to sort it. See [Sorting MTX file by row (gene) indices](#sorting-mtx-file-by-row-gene-indices).
+The MTX file does not have to be sorted by row (gene) indices. Sanity reads the counts of one gene at a time, so when a file is not sorted by row, as `matrix.mtx` by cellranger is not, Sanity first sorts its entries into a temporary file. See [MTX files that are not sorted by row (gene) indices](#sorting-mtx-file-by-row-gene-indices).
 The MTX file can be compressed with gzip (with `.gz` extension).
 	* `-mtx_genes`: (optional) Gene ID file: text file with one gene ID per line. The order of gene IDs should match the order of genes in the count matrix. Examples: `genes.tsv` by cellranger 2.1.0 and `features.tsv` by cellranger 3.1.0 (10x Genomics). (`'path/to/text_file'`)
 	* `-mtx_cells`: (optional) Cell ID file: text file with one cell ID per line. The order of cell IDs should match the order of cells in the count matrix. Examples: `barcodes.tsv` by cellranger 2.1.0 and 3.1.0 (10x Genomics).  (`'path/to/text_file'`)
 * `-d`: (optional) Destination folder (`'path/to/output/folder'`, default: `cwd`)
+* `-tmp`: (optional) Folder for the temporary file that Sanity makes for an MTX file that is not sorted by row (gene) indices. The folder must exist. (`'path/to/folder'`, default: the destination folder)
 * `-n`: (optional) Number of threads (integer, default: `4`). The same setting controls input indexing and inference.
 
   Uncompressed, row-sorted MTX files with nonnegative integral counts are indexed in parallel using bounded input buffers; no index cache is used. Counts written as `2.0` or `2e0` also qualify.
 
-  Fractional counts, gzip input, and counts or totals outside the exact integer range of double precision use the existing serial MTX reader. If an unsupported count is encountered during parallel indexing, the input scan restarts with that reader. The indexing log reports the reader, actual thread count and elapsed time. TSV input retains its existing reader.
-  During inference, each worker reuses its count buffer. Plain MTX rows are read through a bounded buffer with direct numeric parsing; fractional counts are supported. TSV and gzip retain their existing numeric conversion.
+  Fractional counts, gzip input, input that is not sorted by row, and counts or totals outside the exact integer range of double precision use the existing serial MTX reader. If an unsupported count is encountered during parallel indexing, the input scan restarts with that reader. The indexing log reports the reader, actual thread count and elapsed time. TSV input retains its existing reader.
+  During inference, each worker reuses its count buffer. Plain MTX rows are read through a bounded buffer with direct numeric parsing; fractional counts are supported. TSV and gzip retain their existing numeric conversion. The rows of an MTX file that was not sorted by row are read from the temporary file with its sorted entries.
 
 * `-e`: (optional) Write every output file (Boolean, `'true', 'false', '1'` or `'0'`, default: `false`). See [Output](#output).
 * `-ltq`/`--ltq-estimate`: (optional) Which per-cell LTQ estimates are written: `posterior` (default; *x\*<sub>gc</sub>* with the posterior error bars), `measured` (*x<sup>m</sup><sub>gc</sub>* with the measurement error bars, the default in Bonsai output mode) or `both`. With `-e 1` both kinds are always written. See [Output](#output).
@@ -186,6 +187,7 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
     -mtx_genes, --mtx_gene_name_file    Specify the gene name text file (only needed if .mtx input file)
     -mtx_cells, --mtx_cell_name_file    Specify the cell name text file (only needed if .mtx input file)
     -d, --destination                   Specify the destination path (default: pwd)
+    -tmp, --temporary-folder            Folder for the temporary file that holds the sorted entries of an .mtx input file that is not sorted by row (gene); it takes up to 16 bytes per entry and is removed when Sanity ends (default: the destination path)
     -n, --n_threads                     Specify the number of threads to be used (default: 4)
     -e, --extended_output               Option to print every output file (default: false, choice: false,0,true,1)
     -gz, --gzip_output                  Compress the numerical text output files with gzip (.gz); overridden by -npy
@@ -284,9 +286,17 @@ Sanity/bin/Sanity_distance
 ```
 
 <a name="sorting-mtx-file-by-row-gene-indices"></a>
-### Sorting MTX file by row (gene) indices
+### MTX files that are not sorted by row (gene) indices
 
-Use script `sort_mtx_by_row.py` in the `Sanity/scripts` folder to sort the MTX file by row (gene) indices. The script takes as input the MTX file. The output is a sorted MTX file by default saved as `sorted_[original filename].gz` in the same folder as the input file. User can specify the output file name and path with the `-o` option. The saved MTX file is compressed with gzip.
+Sanity reads the counts of one gene at a time from the input file, which keeps its memory use small. For that, the entries of a gene have to follow each other in the file. When an MTX file is not sorted by row, Sanity therefore sorts its entries by gene into a temporary file before it starts the fit, and says so in its log. The result is the same as for a file that was sorted beforehand.
+
+* **Memory**: the entries are sorted in chunks of a fixed size, which takes about 260 MB whatever the size of the input.
+* **Disk**: the temporary file takes 16 bytes per entry of the MTX file while it is being sorted and 12 bytes per entry after that, which is about the size of the uncompressed MTX file. It is made in the destination folder, or in the folder given with `-tmp`, and does not show up there: it is removed from the folder as soon as it is made, so that it is gone when Sanity ends, also when Sanity is stopped half-way.
+* **Time**: the file is read twice, in a single thread. On a laptop this took 26 seconds for 100 million entries and 111 seconds for 400 million entries.
+
+On Windows this sorting is not available, and Sanity stops with an error for an MTX file that is not sorted by row.
+
+To sort a file once and for all, use the script `sort_mtx_by_row.py` in the `Sanity/scripts` folder. Sanity then needs no temporary file. The script takes as input the MTX file. The output is a sorted MTX file by default saved as `sorted_[original filename].gz` in the same folder as the input file. User can specify the output file name and path with the `-o` option. The saved MTX file is compressed with gzip.
 
 Requirements: Python3, sort
 

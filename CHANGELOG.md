@@ -9,6 +9,8 @@
   `geneID.txt` and `cellID.txt` are always written.
 - `-npy` writes the per-cell matrices and the likelihood table as float32, which carries the six decimals of the
   text output, and the per-gene vectors as float64, in every mode.
+- The destination folder is made before the input is read instead of after it, so it also exists after a run that
+  stopped on an input error.
 - `--bonsai-output-mode` is the preset `-npy -v_m EAP --ltq-estimate measured` and nothing else: no fixed file
   set, no override of `-e` or `-gz`, no folder check, and EAP instead of MAP (an explicit other `-v_m` is an
   error). `sanity_command.txt` keeps `# Output mode: bonsai` and `# LTQ estimate:`; the prose `# Output:` line is
@@ -35,6 +37,12 @@
   gene mean in units of its error bar. It is the quantity `Sanity_gene_correlation` applies its `-s2n` cut-off to.
 - `tests/compare_numpy_fit.py`: an independent NumPy implementation of the fit's equations that the output is
   checked against.
+- MTX input no longer has to be sorted by row (gene) indices. Sanity sorts the entries of a file that is not, such
+  as `matrix.mtx` by cellranger, by gene into a temporary file before the fit, in chunks of a fixed size (about
+  260 MB of memory whatever the size of the input). The temporary file takes 16 bytes per entry while sorting and
+  12 bytes after that, is made in the destination folder or in the folder given with the new `-tmp`
+  (`--temporary-folder`) option, and is removed when Sanity ends. The output is the same as for a file sorted
+  beforehand with `scripts/sort_mtx_by_row.py`, which used to be required.
 
 ## [2.0.0] - 2026-07-29
 ### Added

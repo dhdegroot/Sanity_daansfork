@@ -35,19 +35,25 @@ Note: `compare.py` exits with code 0 if every method passed, and 1 if any method
 After compiling, run `python3 compare_mtx.py`. It compares the NPY output of
 Bonsai output mode and identifier order against TSV input using the default thread setting
 and `-n 1`, `-n 2`, and `-n 12`. It covers the parallel integral-count path,
-fractional counts, gzip input, and removal of an empty gene. Temporary inputs
+fractional counts, gzip input, and removal of an empty gene. Each of these is
+run for a file sorted by gene, sorted by cell and in random order: the last two
+are sorted by Sanity into a temporary file, with and without `-tmp`, and must
+give the same output and leave no file behind. Temporary inputs
 and outputs are removed automatically.
 
 Run `python3 compare_mtx_index.py` to check every index entry and total,
 partition/buffer boundaries, the thread limit, reader fallbacks and malformed
-input rejection. It compiles a small test driver using `CXX` (default `g++`),
+input rejection. For input that is not sorted by gene it checks every entry of
+the temporary file with the sorted entries, the offsets into it and the totals,
+for chunks of one entry, chunks that end inside a gene and the default chunk. It compiles a small test driver using `CXX` (default `g++`),
 requires NumPy and removes its temporary files automatically.
 
 ## Per-gene input rows
 
 Run `python3 compare_rows.py` to check exact counts for integer/fractional MTX,
 scientific notation, large values, duplicates, gzip, TSV, reverse reads and
-buffer boundaries. It also checks concurrent reader instances, limited thread
+buffer boundaries, and the same MTX inputs with their entries sorted by cell,
+reversed or shuffled. It also checks concurrent reader instances, limited thread
 teams, stale row indexes, malformed entries and truncated rows. The script
 uses NumPy, compiles a temporary driver with `CXX` (default `g++`), and removes
 its temporary files.
