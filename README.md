@@ -8,6 +8,8 @@ J Breda, M Zavolan, E van Nimwegen - Nature Biotechnology, 2021](https://www.nat
 Sanity infers the log expression levels *x<sub>gc</sub>* of gene *g* in cell *c* by filtering out 
 the Poisson noise on the UMI count matrix *n<sub>gc</sub>* of gene *g* in cell *c*.
 
+The fit estimates the log transcription quotients (LTQs) *x<sub>gc</sub>* directly, with error bars from the full posterior over the cells.
+
 
 
 ### Reproducibility
@@ -37,20 +39,24 @@ Every data row must have exactly one gene ID followed by one value per cell; San
 The count matrix can be compressed with gzip (with `.tsv.gz` extension).
 
 * `-f`: (Alternatively) Matrix Market File Format: Sparse matrix of UMI counts. Automatically recognized by `.mtx` extension of the input file. Example: `matrix.mtx` by cellranger 2.1.0 and 3.1.0 (10x Genomics). (`'path/to/text_file.mtx'`)
-**Important**: MTX file should be sorted by row (gene) indices! If not then you can use `sort_mtx_by_row.py` script in the `Sanity/scripts` folder to sort it. See [Sorting MTX file by row (gene) indices](#sorting-mtx-file-by-row-gene-indices).
+The MTX file does not have to be sorted by row (gene) indices. Sanity reads the counts of one gene at a time, so when a file is not sorted by row, as `matrix.mtx` by cellranger is not, Sanity first sorts its entries into a temporary file. See [MTX files that are not sorted by row (gene) indices](#sorting-mtx-file-by-row-gene-indices).
 The MTX file can be compressed with gzip (with `.gz` extension).
 	* `-mtx_genes`: (optional) Gene ID file: text file with one gene ID per line. The order of gene IDs should match the order of genes in the count matrix. Examples: `genes.tsv` by cellranger 2.1.0 and `features.tsv` by cellranger 3.1.0 (10x Genomics). (`'path/to/text_file'`)
 	* `-mtx_cells`: (optional) Cell ID file: text file with one cell ID per line. The order of cell IDs should match the order of cells in the count matrix. Examples: `barcodes.tsv` by cellranger 2.1.0 and 3.1.0 (10x Genomics).  (`'path/to/text_file'`)
 * `-d`: (optional) Destination folder (`'path/to/output/folder'`, default: `cwd`)
+* `-tmp`: (optional) Folder for the temporary file that Sanity makes for an MTX file that is not sorted by row (gene) indices. The folder must exist. (`'path/to/folder'`, default: the destination folder)
 * `-n`: (optional) Number of threads (integer, default: `4`). The same setting controls input indexing and inference.
 
   Uncompressed, row-sorted MTX files with nonnegative integral counts are indexed in parallel using bounded input buffers; no index cache is used. Counts written as `2.0` or `2e0` also qualify.
 
-  Fractional counts, gzip input, and counts or totals outside the exact integer range of double precision use the existing serial MTX reader. If an unsupported count is encountered during parallel indexing, the input scan restarts with that reader. The indexing log reports the reader, actual thread count and elapsed time. TSV input retains its existing reader.
-  During inference, each worker reuses its count buffer. Plain MTX rows are read through a bounded buffer with direct numeric parsing; fractional counts are supported. TSV and gzip retain their existing numeric conversion.
+  Fractional counts, gzip input, input that is not sorted by row, and counts or totals outside the exact integer range of double precision use the existing serial MTX reader. If an unsupported count is encountered during parallel indexing, the input scan restarts with that reader. The indexing log reports the reader, actual thread count and elapsed time. TSV input retains its existing reader.
+  During inference, each worker reuses its count buffer. Plain MTX rows are read through a bounded buffer with direct numeric parsing; fractional counts are supported. TSV and gzip retain their existing numeric conversion. The rows of an MTX file that was not sorted by row are read from the temporary file with its sorted entries.
 
-* `--bonsai-output-mode`: (optional flag, no value) Write only the numerical files and metadata required by Bonsai (NPY, MAP).
-* `-e`: (optional) Print extended output (Boolean, `'true', 'false', '1'` or `'0'`, default: `false`)
+* `-e`: (optional) Write every output file (Boolean, `'true', 'false', '1'` or `'0'`, default: `false`). See [Output](#output).
+* `-ltq`/`--ltq-estimate`: (optional) Which per-cell LTQ estimates are written: `posterior` (default; *x\*<sub>gc</sub>* with the posterior error bars), `measured` (*x<sup>m</sup><sub>gc</sub>* with the measurement error bars, the default in Bonsai output mode) or `both`. With `-e 1` both kinds are always written. See [Output](#output).
+* `-gz`: (optional flag, no value) Compress the numerical text output files with gzip (`.txt.gz`). Overridden by `-npy`. See [Output formats](#output-formats-optional).
+* `-npy`: (optional flag, no value) Write the numerical output files as NumPy arrays (`.npy`; float32 matrices, float64 per-gene vectors) instead of text. Overrides `-gz`. See [Output formats](#output-formats-optional).
+* `--bonsai-output-mode`: (optional flag, no value) The preset for Bonsai: `-npy -v_m EAP --ltq-estimate measured`. See [Bonsai output mode](#bonsai-output-mode-optional).
 * `-v_m`: (optional, expert-user-only) Choose the method to estimate gene-variances $v_g$. In the MAP, EAP, MLE-options, one value for $v_g$ is fixed, and the corresponding gene expression estimates are returned, in the MARG-option, the gene expression estimates are obtained by marginalizing $v_g$. The options are:
     * MAP (**default**): Use the maximum a posteriori estimate for $v_g$.
     * EAP: expected value of $v_g$ over the posterior.
@@ -58,62 +64,74 @@ The MTX file can be compressed with gzip (with `.gz` extension).
     * MARG: (original method) The reported $v_g$ is the EAP estimate, but unlike the EAP option above, this value is not fixed when computing the gene expression estimates — instead, the gene expression estimates are obtained by marginalizing over the posterior of $v_g$.
 * `-vmin/-vmax`: (optional, expert-user-only) Minimal and maximal considered values of the variance in log transcription quotients (double, default: *v<sub>min</sub>=*`0.001` *v<sub>max</sub>=*`50`)
 * `-nbin`: (optional, expert-user-only) Number of bins for the variance in log transcription quotients (integer, default: `160`)
-* `-no_norm`: (optional, expert-user-only) Option to skip cell size normalization (Boolean, `'true', 'false', '1'` or `'0'`, default: `false`)
 
-For MAP, MLE and EAP, Sanity searches the complete variance grid first and
-calculates cell uncertainties only for the selected output bin. It retains
-compact fitting results for each bin and reconstructs the selected bin’s cell
-fractions and expression estimates, instead of storing cell-sized arrays for
-every bin. MARG still
-calculates uncertainties at every bin because it averages over the grid.
-The variance grid, bin selection and uncertainty formulas are unchanged.
-Library-size constants are computed once after the normalization setting is
-applied, and each gene’s digamma and trigamma values are computed once. Each
-worker also reuses its fitting workspace across bins and genes. These changes
-avoid repeated calculations and allocations without changing the fitting
-algorithm or its convergence tolerance.
+### How the fit works
+
+For every gene, Sanity fits the optimal cell fractions *f\*<sub>gc</sub>* and the log marginal likelihood *L(v<sub>g</sub>)*
+at every point of the variance grid, keeping only four numbers per grid point. For MAP, MLE and EAP one grid point is
+then selected and all cell estimates are made there, in two passes over the cells and without per-cell scratch arrays:
+the posterior LTQs *x\*<sub>gc</sub> = log(f\*<sub>gc</sub>) + log(n<sub>g</sub>) − log(N<sub>c</sub>)*, their posterior
+error bars *&epsilon;<sub>gc</sub>* (the diagonal of the posterior covariance of the Laplace approximation, which includes
+the uncertainty on the gene mean), the mean LTQ *&mu;<sub>g</sub> = &lang;x\*&rang;* with its error bar, and the
+measurement LTQs *x<sup>m</sup><sub>gc</sub>* (the posterior with the prior divided out) with error bars
+*1/sqrt(n<sub>g</sub> f\*<sub>gc</sub>)*. MARG makes the same estimates at every grid point and averages them over the
+posterior of *v<sub>g</sub>*, bin by bin. The selected *v<sub>g</sub>* is the same as in version 2.0. Zero-count cells get the same posterior error bar as every other cell; the earlier asymmetric
+zero-count error bar is gone. Runs with different `-n` give bit-identical results.
 
 Text output uses fixed six-decimal formatting. Each inference worker formats
 one gene row, and complete rows are written in gene order. Formatting uses the
 same `-n` worker count as inference; there is no separate writer thread setting.
 The number of formatted rows held in memory is bounded by the worker count.
 
-For zero-count cells, uncertainty is calculated from the positive displacement
-`e` at which `e*(2*delta+e)/(2*v) + n*log(1+f*(exp(e)-1)) = 0.5`.
-Here `n` is the total count for the gene and `f` its fitted fraction for the cell.
-Sanity evaluates the full logarithm with `log1p` and `expm1`, with an overflow-safe
-form for large displacements. The likelihood-drop tolerance remains `1e-7`.
-This changes zero-count uncertainty relative to the previous logarithm
-linearization; it retains the existing Gaussian uncertainty model and does not
-change the fitted means, likelihood grid or selected gene variance.
-
 ## Output
 
-* `log_transcription_quotients.txt`: This file contains the estimated values of the log-transcription quotients (LTQs) for each gene in each cell. The LTQ *x<sub>gc</sub>* of gene *g* in cell *c* corresponds to the estimated logarithm of the fraction of mRNAs in cell *c* that belong to gene *g*. The LTQs are thus normalized such that *&Sigma;<sub>g</sub> exp(x<sub>gc</sub>) = 1* for each cell *c*. In order to get an estimate of the number of mRNAs for gene *g* in cell *c* one would thus need to multiply *exp(x<sub>gc</sub>)* by the estimated total number of mRNAs *M* in the cell.
+Every file name says what the file holds, whatever the options of the run. Sanity reports two kinds of LTQ estimates
+per cell. The **posterior** estimates *x\*<sub>gc</sub>* with error bars *&epsilon;<sub>gc</sub>* are the best
+estimates of the LTQs given the counts and the fitted prior of the gene (mean *&mu;<sub>g</sub>*, variance
+*v<sub>g</sub>*). The **measurement** estimates *x<sup>m</sup><sub>gc</sub>* with error bars
+*1/sqrt(n<sub>g</sub> f\*<sub>gc</sub>)* are the posterior estimates with that prior divided out, for downstream
+methods such as Bonsai that combine the measurements with a prior of their own; their error bars are the pure sampling
+noise and can be very large for cells with few expected counts. `--ltq-estimate` selects which kind is written
+(`posterior` unless `--bonsai-output-mode` is given, `measured`, or `both`); `-e 1` writes both kinds and every other
+file.
+
+The measurement estimates are the Gaussian that a second-order expansion of the Poisson log-likelihood of each cell
+around *x\*<sub>gc</sub>* makes of it. They are a local expansion, not a point estimate:
+for a count far above the count expected at the gene mean, *x<sup>m</sup><sub>gc</sub>* lies far from any plausible
+LTQ (it can even be positive) with a correspondingly wide error bar. Read as a precision and a slope they are what a
+downstream method with a prior of its own needs, and that is how Bonsai uses them; do not plot or threshold
+`ltqs_measurement_approx` as a value.
+
+The per-cell matrices are TSV files with a header line of the cell IDs and one line per gene that starts with the
+gene ID:
 
   | GeneID | Cell 1 | Cell 2 | Cell 3 | ... |
   |:-------|:------:|:------:|:------:|:---:|
   | Gene 1 | -13.7227 | -13.722 | -13.729 | ... |
   | Gene 2 |  -9.96744 | -10.2522 | -10.1453 | ... |
   | ... | ... | ... | ... | ... |
-  
-* `ltq_error_bars.txt`: Table with the error-bars on the estimates of the LTQs *x<sub>gc</sub>* for each gene *g* in each cell *c*.
 
-  | GeneID | Cell 1 | Cell 2 | Cell 3 | ... |
-  |:-------|:------:|:------:|:------:|:---:|
-  | Gene 1 | 0.630111 | 0.630198 | 0.624802 | ... |
-  | Gene 2 | 0.315551 | 0.325912 | 0.301861 | ... |
-  | ... | ... | ... | ... | ... |
+* `ltqs_posterior.txt`: the posterior estimates *x\*<sub>gc</sub>* of the log-transcription quotients (LTQs). The LTQ *x<sub>gc</sub>* of gene *g* in cell *c* is the logarithm of the fraction of mRNAs in cell *c* that belong to gene *g*, so that *&Sigma;<sub>g</sub> exp(x<sub>gc</sub>) = 1* for each cell *c*; the estimated number of mRNAs of gene *g* in cell *c* is *exp(x<sub>gc</sub>)* times the estimated total number of mRNAs in the cell. Written with `--ltq-estimate posterior` (the default), `both` or `-e 1`.
+* `ltqs_posterior_error_bars.txt`: the error bars *&epsilon;<sub>gc</sub>* (standard deviations) on the posterior estimates. They are the diagonal of the posterior covariance over the cells and include the uncertainty on the gene mean *&mu;<sub>g</sub>*, which is shared by all cells of the gene. Written together with `ltqs_posterior.txt`.
+* `ltqs_measurement_approx.txt` and `ltqs_measurement_approx_error_bars.txt`: the measurement estimates *x<sup>m</sup><sub>gc</sub>* and their error bars *1/sqrt(n<sub>g</sub> f\*<sub>gc</sub>)*, in the same layout. Written with `--ltq-estimate measured`, `both`, `-e 1` or `--bonsai-output-mode`.
 
+The per-gene vectors, one value per line in the order of `geneID.txt`, are always written:
+
+* `gene_means.txt`: the mean LTQ *&mu;<sub>g</sub> = &lang;x\*<sub>gc</sub>&rang;* of each gene over all cells.
+* `gene_means_error_bars.txt`: the error bars (standard deviations) on *&mu;<sub>g</sub>*.
+* `gene_variances.txt`: the estimated variance *v<sub>g</sub>* of the LTQs *x<sub>gc</sub>* across cells. These variances are different, and generally larger, than the variance of the estimates in `ltqs_posterior.txt`, because they take the uncertainty on each *x<sub>gc</sub>* into account; when estimates of true gene expression variability are needed, use this file.
+* `gene_signal_to_noise.txt`: the signal-to-noise of each gene, the root mean square over the cells of the deviation of the posterior LTQ from the gene mean in units of its error bar, *sqrt(&lang;((x\*<sub>gc</sub> − &mu;<sub>g</sub>) / &epsilon;<sub>gc</sub>)<sup>2</sup>&rang;)*. A gene whose LTQs all lie within their error bars of the gene mean scores below 1; a gene above 1 varies between cells by more than the uncertainty on its LTQs. The value can be recomputed from `ltqs_posterior.txt`, `ltqs_posterior_error_bars.txt` and `gene_means.txt`, and is the quantity `Sanity_gene_correlation` applies its `-s2n` cut-off to. `Sanity_distance` uses a different ratio for its `-s2n` cut-off: the sample variance of the deviations over the mean squared error bar.
+
+Always written as well: `geneID.txt` and `cellID.txt`, the gene and cell IDs in the order of the rows and columns,
+and `sanity_command.txt`, which records the timestamp, the Sanity version, `# Method:` (the `-v_m` method),
+`# LTQ estimate:` (`posterior`, `measured` or `both`), `# Output mode: bonsai` when `--bonsai-output-mode` was given,
+and the command line.
 
 ## Extended output (optional)
 
-* `mu.txt`: Estimated average LTQ *&mu;<sub>g</sub>* of each gene *g* averaged over all cells.One value per line. Order corresponds to the order of genes in the `geneID.txt` file.
-* `d_mu.txt`: Error bars on the inferred mean LTQs *&mu;<sub>g</sub>*. One value per line. Order corresponds to the order of genes in the `geneID.txt` file.
-* `variance.txt`: Estimated variance of the LTQs *x<sub>gc</sub>* across cells *c* for each gene *g*. Note that these variances are different, and generally larger, than what one would obtain when directly calculating the variance of the estimates of *x<sub>gc</sub>* from the file `log_transcription_quotients.txt`. This is because the estimates in this file take into account the uncertainty on the estimates of the *x<sub>gc</sub>*. Thus, when estimates of true gene expression variability are needed, you are strongly advised to use the results in this file. Order corresponds to the order of genes in the `geneID.txt` file.
-* `delta.txt`: Matrix of inferred log-fold changes *&delta;<sub>gc</sub> = x<sub>gc</sub>-&mu;<sub>g</sub>* for each gene *g* in each cell *c*. TSV file, columns correspond to cell IDs from `cellID.txt` file, rows correspond to gene IDs from `geneID.txt` file.
-* `d_delta.txt`: Matrix of error-bars for the inferred log fold-changes *&delta;<sub>gc</sub>*. TSV file, columns correspond to cell IDs from `cellID.txt` file, rows correspond to gene IDs from `geneID.txt` file.
-* `likelihood.txt`: This file encodes the posterior distribution of each gene's true variance in log-expression. For the numerical calculation of this distribution, the variance is a priori assumed to lie in the range *[v<sub>min</sub>,v<sub>max</sub>]*, and the distribution is evaluated on a grid of *N<sub>b</sub>* values spaced uniformly on a logarithmic scale. The file contains a matrix with likelihoods for each gene *g* and each grid point *b*. The first line lists the grid values *v<sub>b</sub> = v<sub>min</sub> exp(b &middot; &Delta;v)* for *b = 0,...,N<sub>b</sub>-1* with *&Delta;v = log(v<sub>max</sub>/v<sub>min</sub>)/(N<sub>b</sub>-1)*, so the first and last values are *v<sub>min</sub>* and *v<sub>max</sub>* themselves; the following lines correspond to the likelihood values of genes.
+`-e 1` writes both kinds of per-cell estimates, every per-gene vector, and in addition:
+
+* `gene_variances_likelihood.txt`: the posterior distribution of each gene's true variance in log-expression. For the numerical calculation of this distribution, the variance is a priori assumed to lie in the range *[v<sub>min</sub>,v<sub>max</sub>]*, and the distribution is evaluated on a grid of *N<sub>b</sub>* values spaced uniformly on a logarithmic scale. The file contains a matrix with likelihoods for each gene *g* and each grid point *b*. The first line lists the grid values *v<sub>b</sub> = v<sub>min</sub> exp(b &middot; &Delta;v)* for *b = 0,...,N<sub>b</sub>-1* with *&Delta;v = log(v<sub>max</sub>/v<sub>min</sub>)/(N<sub>b</sub>-1)*, so the first and last values are *v<sub>min</sub>* and *v<sub>max</sub>* themselves; the following lines correspond to the likelihood values of genes.
 
   | | | | | |
   |:-------|:------:|:------:|:------:|:---:|
@@ -121,39 +139,42 @@ change the fitted means, likelihood grid or selected gene variance.
   | Gene 1 | 0.018 | 0.019 | 0.020 | ... |
   | Gene 2 | 0.0006 | 0.0051 | 0.0031 | ... |
   | ... | ... | ... | ... | ... |
-  
+
+## Output formats (optional)
+
+`-e` and `--ltq-estimate` choose which results are written; `-gz` and `-npy` only change how they are written. Both combine with `-e`; `-npy` overrides `-gz`.
+
+* `-gz`: every numerical text file gets a `.gz` extension and is gzip-compressed; `geneID.txt` and `cellID.txt` stay plain text. `Sanity_distance` and `Sanity_gene_correlation` read uncompressed text only.
+* `-npy`: every numerical file is written as an NPY array with the same base name, e.g. `ltqs_posterior.npy`. The per-cell matrices, of shape `(genes, cells)`, and `gene_variances_likelihood.npy`, of shape `(genes, bins)`, are float32, which carries the six decimals of the text output; the per-gene vectors, of shape `(genes, 1)`, are float64. With `-e`, `gene_variances_grid.npy` (float64, shape `(bins, 1)`) holds the variance grid that heads the text likelihood table. Error bars are standard deviations, as in the text files.
+* With both flags, `-npy` wins: the NPY files are not compressed, so that they can still be memory-mapped.
+
+| Files | default (`-ltq posterior`) | `-ltq measured` | `-ltq both` | `-e 1` (any `-ltq`) |
+|:--|:--|:--|:--|:--|
+| per-cell matrices | `ltqs_posterior`, `ltqs_posterior_error_bars` | `ltqs_measurement_approx`, `ltqs_measurement_approx_error_bars` | both pairs | both pairs + `gene_variances_likelihood` |
+| always | `gene_means`, `gene_means_error_bars`, `gene_variances`, `gene_signal_to_noise`, `geneID.txt`, `cellID.txt`, `sanity_command.txt` | the same | the same | the same + `gene_variances_grid.npy` with `-npy` |
+
+The numerical files are `.txt`, `.txt.gz` with `-gz` or `.npy` with `-npy`.
+
 ## Bonsai output mode (optional)
 
-Use `--bonsai-output-mode` to write only:
-
-- `delta.npy` and `d_delta.npy`: float32 arrays of shape `(genes, cells)`,
-  containing deviations and their **standard deviations** (not variances).
-- `mu.npy` and `variance.npy`: float64 arrays of shape `(genes, 1)`, containing
-  one baseline mean and one prior variance per gene.
-- `geneID.txt`, `cellID.txt` and `sanity_command.txt`: identifiers and version,
-  method, output format and command metadata.
+`--bonsai-output-mode` is the preset `-npy -v_m EAP --ltq-estimate measured`: it writes the measurement estimates
+as NPY, with the EAP gene variances that Bonsai needs, so a Bonsai run needs no other output option.
 
 ```bash
 ./bin/Sanity -f counts.tsv -d bonsai_output -n 12 --bonsai-output-mode
 ```
 
-This flag requires MAP inference. It selects these seven files regardless of
-`-e`; it cannot be combined with gzip or the experimental NPY output flag.
-Use a folder without previous numerical text output; Sanity reports an error
-if conflicting files are present. Ordinary and extended output remain text.
-
-`sanity_command.txt` records `# Output mode: bonsai` so consumers can select
-the NPY reader without another command-line option.
+The folder then holds `ltqs_measurement_approx.npy` and `ltqs_measurement_approx_error_bars.npy` (float32,
+`(genes, cells)`), `gene_means.npy`, `gene_means_error_bars.npy`, `gene_variances.npy` and
+`gene_signal_to_noise.npy` (float64, `(genes, 1)`),
+`geneID.txt`, `cellID.txt` and `sanity_command.txt`, which records `# Output mode: bonsai` and
+`# LTQ estimate: measured`. Bonsai reads the files by name and checks the two lines. Any other output option
+combines with the preset as usual (`-e 1` adds the posterior files and the likelihood table); an explicit `-v_m`
+other than `EAP` is an error, since Bonsai's gene variances are an inference choice, not an output choice.
 
 Arrays use NPY version 1.0, little-endian values and C order. Row order matches
 `geneID.txt`; matrix columns match `cellID.txt`. Inference and uncertainty
-calculations remain double precision. Workers prepare float32 matrix rows,
-then write them in gene order with memory bounded by the thread count. Gene
-vectors retain double precision. Unlike six-decimal text, NPY values are not
-rounded to a fixed number of decimal places.
-
-The consuming Bonsai reader must support this format; text-only readers cannot
-use these outputs. In Python, arrays can be opened without loading the whole
+calculations remain double precision. In Python, arrays can be opened without loading the whole
 matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
 
 ## Usage
@@ -166,14 +187,17 @@ matrix using `numpy.load(path, mmap_mode="r", allow_pickle=False)`.
     -mtx_genes, --mtx_gene_name_file    Specify the gene name text file (only needed if .mtx input file)
     -mtx_cells, --mtx_cell_name_file    Specify the cell name text file (only needed if .mtx input file)
     -d, --destination                   Specify the destination path (default: pwd)
+    -tmp, --temporary-folder            Folder for the temporary file that holds the sorted entries of an .mtx input file that is not sorted by row (gene); it takes up to 16 bytes per entry and is removed when Sanity ends (default: the destination path)
     -n, --n_threads                     Specify the number of threads to be used (default: 4)
-    --bonsai-output-mode               Write only the four numerical files and IDs/metadata required by Bonsai (NPY, MAP)
-    -e, --extended_output               Option to print extended output (default: false, choice: false,0,true,1)
+    -e, --extended_output               Option to print every output file (default: false, choice: false,0,true,1)
+    -gz, --gzip_output                  Compress the numerical text output files with gzip (.gz); overridden by -npy
+    -npy, --npy_output                  Write the numerical output files as NumPy arrays (.npy; float32 matrices, float64 per-gene vectors) instead of text; overrides -gz
+    --bonsai-output-mode                The preset for Bonsai: -npy -v_m EAP --ltq-estimate measured
+    -ltq, --ltq-estimate                Which per-cell LTQ estimates are written: posterior (x* with posterior error bars, default), measured (x^m with measurement error bars; the default in Bonsai output mode) or both; -e 1 writes both kinds
     -v_m, --v_method                    Option to specify the method for variance estimation (default: MAP, choice: MAP, EAP, MLE, MARG)
     -vmin, --variance_min               Minimal value of variance in log transcription quotient (default: 0.001)
     -vmax, --variance_max               Maximal value of variance in log transcription quotient (default: 50)
     -nbin, --number_of_variance_bins    Number of bins for the variance in log transcription quotient  (default: 160)
-    -no_norm, --no_cell_size_normalization  Option to skip cell size normalization (default: false, choice: false,0,true,1)
 ```
 
 ## Installation
@@ -218,7 +242,7 @@ Sanity/bin/Sanity
 * Alternatively, pre-built binaries are published on the repository's [Releases](https://github.com/jmbreda/Sanity/releases) page.
 
 ## Sanity_distance
-Compute cell-cell distances from Sanity output files. Needs extended outputs of Sanity (`-e 1` option).
+Compute cell-cell distances from Sanity output files. Needs the text output of `--ltq-estimate both` or `-e 1`: the posterior estimates for the signal-to-noise cut-off and the Euclidean distance, the measurement estimates (the prior divided out, SI Eqs. 62 and 63) for the distance with error bars.
 ### Input
 * `-f`: The output folder of the Sanity run, specified with the `-d` option in Sanity (`'path/to/folder'`)
 * `-s2n`: (optional) The gene signal to noise ratio used as gene cut-off (double, default: `1.0`)
@@ -262,9 +286,17 @@ Sanity/bin/Sanity_distance
 ```
 
 <a name="sorting-mtx-file-by-row-gene-indices"></a>
-### Sorting MTX file by row (gene) indices
+### MTX files that are not sorted by row (gene) indices
 
-Use script `sort_mtx_by_row.py` in the `Sanity/scripts` folder to sort the MTX file by row (gene) indices. The script takes as input the MTX file. The output is a sorted MTX file by default saved as `sorted_[original filename].gz` in the same folder as the input file. User can specify the output file name and path with the `-o` option. The saved MTX file is compressed with gzip.
+Sanity reads the counts of one gene at a time from the input file, which keeps its memory use small. For that, the entries of a gene have to follow each other in the file. When an MTX file is not sorted by row, Sanity therefore sorts its entries by gene into a temporary file before it starts the fit, and says so in its log. The result is the same as for a file that was sorted beforehand.
+
+* **Memory**: the entries are sorted in chunks of a fixed size, which takes about 260 MB whatever the size of the input.
+* **Disk**: the temporary file takes 16 bytes per entry of the MTX file while it is being sorted and 12 bytes per entry after that, which is about the size of the uncompressed MTX file. It is made in the destination folder, or in the folder given with `-tmp`, and does not show up there: it is removed from the folder as soon as it is made, so that it is gone when Sanity ends, also when Sanity is stopped half-way.
+* **Time**: the file is read twice, in a single thread. On a laptop this took 26 seconds for 100 million entries and 111 seconds for 400 million entries.
+
+On Windows this sorting is not available, and Sanity stops with an error for an MTX file that is not sorted by row.
+
+To sort a file once and for all, use the script `sort_mtx_by_row.py` in the `Sanity/scripts` folder. Sanity then needs no temporary file. The script takes as input the MTX file. The output is a sorted MTX file by default saved as `sorted_[original filename].gz` in the same folder as the input file. User can specify the output file name and path with the `-o` option. The saved MTX file is compressed with gzip.
 
 Requirements: Python3, sort
 
@@ -275,7 +307,7 @@ python3 sort_mtx_by_row.py -i input.mtx
 ```
 
 ## Tests
-A simple test comparing Sanity's output across the `-v_m` methods (MAP, EAP, MLE, MARG) on a small count matrix is available in the `tests` directory. See [tests/README.md](tests/README.md) for details on running it.
+A simple test comparing Sanity's output across the `-v_m` methods (MAP, EAP, MLE, MARG) on a small count matrix is available in the `tests` directory, together with an independent NumPy implementation of the fit's equations (`tests/compare_numpy_fit.py`). See [tests/README.md](tests/README.md) for details on running them.
 
 ## Help
 For any questions or assistance regarding Sanity, please post your question in the issues section.

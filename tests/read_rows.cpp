@@ -1,6 +1,7 @@
-#include "helpers/io/DenseRowReader.hpp"
+#include "helpers/io/dense_row_reader.hpp"
 #include <algorithm>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -9,7 +10,7 @@
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 6) throw std::runtime_error("Usage: read_rows mode matrix format output threads");
+        if (argc != 6 && argc != 7) throw std::runtime_error("Usage: read_rows mode matrix format output threads [chunk_entries]");
         const std::string mode=argv[1], filename=argv[2], format=argv[3];
         const int threads=std::stoi(argv[5]);
         int rows=0, genes=0, cells=0;
@@ -18,17 +19,22 @@ int main(int argc, char** argv) {
         std::vector<std::streampos> offsets;
         std::vector<double> cell_totals_c, gene_totals_g;
         std::vector<std::string> gene_ids, cell_ids;
+        // An MTX input that is not sorted by gene is sorted into a temporary file next to the output of this run.
+        MtxSortSettings sort_settings;
+        sort_settings.scratch_folder = std::filesystem::path(argv[4]).parent_path().string();
+        if (argc == 7) sort_settings.chunk_entries = std::stoull(argv[6]);
+        std::shared_ptr<const sanity::GeneSortedEntries> sorted_entries;
         if (mode.substr(0,3)=="raw") {
             genes=1;cells=2;blocks.resize(1);
             blocks[0].offset=0;blocks[0].row_index=0;
             blocks[0].nnz=mode=="raw_truncated" ? 2 : 1;
-        } else if (format=="mtx") index_mtx_counts(filename,rows,genes,cells,index,blocks,cell_totals_c,gene_totals_g,threads);
+        } else if (format=="mtx") index_mtx_counts(filename,rows,genes,cells,index,blocks,cell_totals_c,gene_totals_g,threads,sort_settings,sorted_entries);
         else index_tsv_counts(filename,rows,genes,cells,offsets,cell_totals_c,gene_totals_g,cell_ids,gene_ids,threads);
         if (mode=="stale") blocks.at(0).row_index+=1;
         std::vector<double> values(static_cast<size_t>(genes)*cells);
         if (mode=="parallel" || mode=="raw_parallel") {
             std::vector<std::unique_ptr<sanity::DenseRowReader>> readers;
-            for(int i=0;i<threads;++i) readers.push_back(std::make_unique<sanity::DenseRowReader>(filename,format,blocks,offsets,cells));
+            for(int i=0;i<threads;++i) readers.push_back(std::make_unique<sanity::DenseRowReader>(filename,format,blocks,offsets,cells,sorted_entries));
             std::vector<std::exception_ptr> failures(threads);
 #pragma omp parallel num_threads(threads)
             {
@@ -41,7 +47,7 @@ int main(int argc, char** argv) {
             }
             for(const auto& failure:failures) if(failure) std::rethrow_exception(failure);
         } else {
-            sanity::DenseRowReader reader(filename,format,blocks,offsets,cells);
+            sanity::DenseRowReader reader(filename,format,blocks,offsets,cells,sorted_entries);
             for(int position=0;position<genes;++position) {
                 const int gene=mode=="reverse" ? genes-position-1 : position;
                 reader.read_into(gene,values.data()+static_cast<size_t>(position)*cells);
