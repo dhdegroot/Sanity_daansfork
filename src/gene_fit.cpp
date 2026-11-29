@@ -331,6 +331,22 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
     result.gene_variance = gene_variance;
 }
 
+// The signal-to-noise of the gene, from the reported estimates of any variance method: the root mean square over the
+// cells of the deviation of x*_gc from mu_g in units of its posterior error bar epsilon_gc. A gene whose LTQs all lie
+// within their error bars of the mean scores below 1. The sum runs over the cells in order, so it does not depend on
+// the number of threads.
+static double signal_to_noise(const RowComputation& result)
+{
+    const std::size_t num_cells = result.ltq_c.size();
+    double sum_squared_ratio = 0.0;
+    for (std::size_t c = 0; c < num_cells; ++c)
+    {
+        const double deviation = result.ltq_c[c] - result.mean_ltq;
+        sum_squared_ratio += deviation * deviation / result.ltq_error_sq_c[c];
+    }
+    return std::sqrt(sum_squared_ratio / static_cast<double>(num_cells));
+}
+
 RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_b,
                                          VarianceMethod variance_method, const std::vector<double>& log_cell_totals_c,
                                          double sum_cell_totals, GeneWorkspace& workspace)
@@ -383,5 +399,6 @@ RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c
         const int selected_bin = select_variance_bin(variance_method, result.variance_likelihood_b, variance_grid_b, max_likelihood_bin);
         estimate_at_selected_bin(selected_bin, umi_counts_c, gene_total, log_gene_total, variance_grid_b, log_cell_totals_c, workspace, result);
     }
+    result.signal_to_noise = signal_to_noise(result);
     return result;
 }

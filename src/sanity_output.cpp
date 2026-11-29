@@ -33,6 +33,7 @@ const char *field_file_name(OutputField field)
     case OutputField::MeanLtq: return "gene_means";
     case OutputField::MeanLtqError: return "gene_means_error_bars";
     case OutputField::GeneVariance: return "gene_variances";
+    case OutputField::SignalToNoise: return "signal_to_noise_per_gene";
     case OutputField::VarianceLikelihood: return "gene_variances_likelihood";
     }
     throw std::logic_error("Unknown output field");
@@ -73,6 +74,9 @@ void field_values(OutputField field, const RowComputation &result, std::vector<d
         break;
     case OutputField::GeneVariance:
         values.push_back(result.gene_variance);
+        break;
+    case OutputField::SignalToNoise:
+        values.push_back(result.signal_to_noise);
         break;
     case OutputField::VarianceLikelihood:
         values = result.variance_likelihood_b;
@@ -196,6 +200,7 @@ SanityOutput::SanityOutput(const SanityOptions &options, const std::vector<std::
     add_field(OutputField::MeanLtq, vector_format, suffix, 1);
     add_field(OutputField::MeanLtqError, vector_format, suffix, 1);
     add_field(OutputField::GeneVariance, vector_format, suffix, 1);
+    add_field(OutputField::SignalToNoise, vector_format, suffix, 1);
     if (options.extended_output)
         add_field(OutputField::VarianceLikelihood, matrix_format, suffix, variance_grid_b.size());
     write_names(out_folder_ + "geneID.txt", gene_names_g);

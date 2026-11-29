@@ -101,7 +101,13 @@ def estimates_at(counts, n, v, log_N, f):
     sigma_mu_sq = (mean_v / C) / (1 - mean_v / v)     # variance of the gene mean
     x_m = x + (x - mu) / (n * f * v)                  # measurement LTQ: the prior divided out
     x_m_err_sq = 1 / (n * f)                          # its variance
-    return dict(x=x, eps_sq=eps_sq, x_m=x_m, x_m_err_sq=x_m_err_sq, mu=mu, sigma_mu_sq=sigma_mu_sq, v_c=v_c)
+    return dict(x=x, eps_sq=eps_sq, x_m=x_m, x_m_err_sq=x_m_err_sq, mu=mu, sigma_mu_sq=sigma_mu_sq, v_c=v_c,
+                snr=signal_to_noise(x, mu, eps_sq))
+
+
+def signal_to_noise(x, mu, eps_sq):
+    """Root mean square over the cells of the deviation from the gene mean in units of the posterior error bar."""
+    return np.sqrt(np.mean((x - mu) ** 2 / eps_sq))
 
 
 def precision_matrix(n, v, f):
@@ -141,7 +147,7 @@ def fit_gene(counts, log_N, sum_N, grid, method):
         sigma_mu_sq = (P_k * (sig_k + (mu_k - mu) ** 2)).sum()
         v_report = (P_k * grid).sum()
         return dict(x=x, eps_sq=eps_sq, x_m=x_m, x_m_err_sq=x_m_err_sq, mu=mu, sigma_mu_sq=sigma_mu_sq,
-                    v=v_report, P=P_k, q_k=q_k, L_k=L_k)
+                    snr=signal_to_noise(x, mu, eps_sq), v=v_report, P=P_k, q_k=q_k, L_k=L_k)
     if method == "MLE":
         k = int(np.argmax(L_k))
     elif method == "MAP":
@@ -270,6 +276,7 @@ def main():
         "gene_means": ("mu", "value"),
         "gene_means_error_bars": ("sigma_mu_sq", "sqrt"),
         "gene_variances": ("v", "value"),
+        "signal_to_noise_per_gene": ("snr", "value"),
         "gene_variances_likelihood": ("P", "value"),
     }
     for method in ["MAP", "MLE", "EAP", "MARG"]:

@@ -25,6 +25,7 @@ struct RowComputation
     double mean_ltq;                             // mu_g = <x*_g>, the mean LTQ of the gene over the cells (MARG: averaged over the grid).
     double mean_ltq_error_sq;                    // sigma_mu^2, the variance of mu_g (MARG: averaged, plus the spread over the grid).
     double gene_variance;                        // v_g, the prior variance of the LTQs across cells.
+    double signal_to_noise;                      // The root mean square over the cells of (x*_gc - mu_g) / epsilon_gc: how far the reported LTQs of the gene lie from its mean, in units of their error bars.
     std::vector<double> variance_likelihood_b;   // P(v_b | n_g), the posterior of v_g on the grid of variances (SI Eq. 34).
 };
 
@@ -44,7 +45,7 @@ struct GeneWorkspace
     std::vector<double> measured_ltq_spread_c;   // The same spread of x^m_gc(v_b); MARG only.
 };
 
-// Fits one gene: the LTQ of every cell with its error bar, the measurement LTQs, the mean LTQ and the gene variance.
+// Fits one gene: the LTQ of every cell with its error bar, the measurement LTQs, the mean LTQ, the gene variance and the signal-to-noise.
 // umi_counts_c = n_gc, the counts of this gene in each cell (SI Eq. 13); gene_total = n_g, their sum (SI Eq. 15).
 // log_cell_totals_c = log(N_c), the log of the total counts of each cell (SI Eq. 9); sum_cell_totals = sum_c N_c.
 // variance_grid_b = v_b, the candidate values of the gene variance (SI Section S1.1.4).
