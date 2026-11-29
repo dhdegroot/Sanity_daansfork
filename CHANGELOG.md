@@ -1,4 +1,4 @@
-## [3.0.0] - 2026-11-16
+## [3.0.0] - 2026-11-29
 ### Changed
 - Every output file is named after what it holds, whatever the options of the run: `ltqs_posterior`,
   `ltqs_posterior_error_bars`, `ltqs_measurement_approx`, `ltqs_measurement_approx_error_bars`, `gene_means`,
