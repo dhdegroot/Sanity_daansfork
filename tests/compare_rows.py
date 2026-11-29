@@ -1,4 +1,4 @@
-"""Compare complete dense counts before inference, including row/buffer boundaries."""
+"""Compare complete dense counts before inference, including row/buffer boundaries and unsorted MTX input."""
 import gzip
 import json
 import os
@@ -16,6 +16,7 @@ driver = directory/"read_rows"
 subprocess.run([*shlex.split(os.environ.get("CXX", "g++")), "-O2", "-std=c++17", "-fopenmp",
                 "-I"+str(root/"src"), str(root/"tests/read_rows.cpp"),
                 str(root/"src/helpers/io/dense_row_reader.cpp"), str(root/"src/helpers/io/read_input_files.cpp"),
+                str(root/"src/helpers/io/gene_sorted_entries.cpp"),
                 "-lz", "-o", str(driver)], check=True)
 generator = np.random.default_rng(731)
 counts = generator.poisson(2, (48, 64)).astype(float)
@@ -23,7 +24,12 @@ counts[0] = 0
 counts[1] = 1
 counts[2, 0] = 5
 fixtures = []
-for name in ["integer", "fractional", "scientific", "fractional_scientific", "real_dynamic_range", "large", "crlf", "no_final_newline", "gzip", "duplicate", "buffer_boundary", "tsv", "tsv_gzip"]:
+# The MTX fixtures after the first '+' are not sorted by gene: 'name+order' is fixture 'name' with its entries sorted
+# by cell, reversed or shuffled. Sanity sorts the entries of such input into a temporary file before it reads the rows.
+sorted_names = ["integer", "fractional", "scientific", "fractional_scientific", "real_dynamic_range", "large", "crlf", "no_final_newline", "gzip", "duplicate", "buffer_boundary", "tsv", "tsv_gzip"]
+unsorted_names = ["integer+by_cell", "integer+shuffled", "fractional+by_cell", "fractional_scientific+shuffled", "real_dynamic_range+shuffled", "large+reversed", "crlf+by_cell", "no_final_newline+shuffled", "gzip+by_cell", "gzip+shuffled", "duplicate+by_cell", "duplicate+reversed", "buffer_boundary+shuffled"]
+for fixture_name in sorted_names + unsorted_names:
+    name, _, order = fixture_name.partition("+")
     values = counts.copy()
     if name in ["fractional", "fractional_scientific"]: values /= 10
     if name == "real_dynamic_range":
@@ -32,7 +38,7 @@ for name in ["integer", "fractional", "scientific", "fractional_scientific", "re
     if name == "large": values[2, 0] = float(2**53+3)
     compressed = name in ["gzip", "tsv_gzip"]
     tsv = name.startswith("tsv")
-    path = directory / (name + (".tsv" if tsv else ".mtx") + (".gz" if compressed else ""))
+    path = directory / (fixture_name.replace("+", "_") + (".tsv" if tsv else ".mtx") + (".gz" if compressed else ""))
     if tsv:
         lines = ["\t".join(f"cell_{index}" for index in range(64))]
         lines += [f"gene_{index}\t"+"\t".join(f"{item:.17g}" for item in row) for index, row in enumerate(values)]
@@ -44,19 +50,29 @@ for name in ["integer", "fractional", "scientific", "fractional_scientific", "re
             token = f"+{values[row,column]:.17e}" if name in ["scientific", "fractional_scientific"] else f"{values[row,column]:.17g}"
             suffix = " "*(1024*1024+37) if name == "buffer_boundary" and row == 2 and column == 0 else ""
             entries.append(f"{row+1} {column+1} {token}{suffix}")
+        # The entries of a gene keep their order when Sanity sorts them, and of duplicate entries the last one counts.
+        # So the 999 is overwritten by the count that follows it, except when the entries are reversed.
+        if order == "by_cell": entries.sort(key=lambda entry: int(entry.split()[1]))
+        if order == "reversed":
+            entries.reverse()
+            if name == "duplicate": values[2, 0] = 999
+        if order == "shuffled": entries = [entries[position] for position in generator.permutation(len(entries))]
         lines = ["%%MatrixMarket matrix coordinate real general", f"48 64 {len(entries)}", *entries]
     content = ("\n".join(lines) + ("" if name == "no_final_newline" else "\n")).encode()
     if name == "crlf": content = content.replace(b"\n", b"\r\n")
     path.write_bytes(gzip.compress(content) if compressed else content)
-    fixtures.append((name, path, "tsv" if tsv else "mtx", values[1:]))
+    fixtures.append((fixture_name.replace("+", "_"), path, "tsv" if tsv else "mtx", values[1:], bool(order)))
 
 checks = []
-for name, path, format, expected in fixtures:
-    for mode, threads in [("row", 1), ("reverse", 1), ("parallel", 2), ("parallel", 12)]:
-        target = directory / (f"{name}_{mode}_{threads}.bin")
-        command = [str(driver), mode, str(path), format, str(target), str(threads)]
+for name, path, format, expected, unsorted in fixtures:
+    # Unsorted input is also sorted in chunks of one entry and in chunks that end inside a gene.
+    for mode, threads, chunk in [("row", 1, None), ("reverse", 1, None), ("parallel", 2, None), ("parallel", 12, None)] + (
+            [("row", 1, 1), ("parallel", 12, 37)] if unsorted else []):
+        target = directory / (f"{name}_{mode}_{threads}_{chunk}.bin")
+        command = [str(driver), mode, str(path), format, str(target), str(threads)] + ([str(chunk)] if chunk else [])
         with target.with_suffix(".log").open("w") as logfile:
             subprocess.run(command, stdout=logfile, stderr=subprocess.STDOUT, check=True)
+        assert ("MTX sorting complete" in target.with_suffix(".log").read_text()) == unsorted, name
         observed = np.fromfile(target, dtype=np.float64).reshape(expected.shape)
         np.testing.assert_array_equal(observed, expected[::-1] if mode == "reverse" else expected)
         checks.append({"fixture": name, "mode": mode, "threads": threads, "exact": True})

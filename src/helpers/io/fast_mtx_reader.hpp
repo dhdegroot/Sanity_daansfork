@@ -185,7 +185,7 @@ inline void index(const std::string& filename, int num_threads, int& num_input_r
                     if (!row_number || row_number > rows || !cell_number || cell_number > columns)
                         throw std::runtime_error("MTX index out of range");
                     const int row = static_cast<int>(row_number - 1);
-                    if (partial.last_row > row) throw std::runtime_error("MTX input is not sorted by row; use scripts/sort_mtx_by_row.py");
+                    if (partial.last_row > row) throw Unsupported("MTX input is not sorted by row");
                     if (partial.first_row < 0) partial.first_row = row;
                     partial.last_row = row;
                     if (!partial.entries[row]) partial.offsets[row] = offset;
@@ -234,7 +234,7 @@ inline void index(const std::string& filename, int num_threads, int& num_input_r
     std::uint64_t observed = 0;
     for (const auto& partial : partials) {
         if (partial.first_row >= 0 && last_row > partial.first_row)
-            throw std::runtime_error("MTX input is not sorted across partitions; use scripts/sort_mtx_by_row.py");
+            throw Unsupported("MTX input is not sorted by row");
         if (partial.last_row >= 0) last_row = partial.last_row;
         observed += partial.nonzeros;
         for (std::size_t row = 0; row < rows; ++row) {

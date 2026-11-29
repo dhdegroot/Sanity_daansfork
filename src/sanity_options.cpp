@@ -22,6 +22,7 @@ enum class Option
     NumBins,
     GeneNameFile,
     CellNameFile,
+    TemporaryFolder,
     VarianceMethod,
     GzipOutput,
     NpyOutput,
@@ -47,6 +48,7 @@ const std::vector<OptionSpec> option_table = {
     {Option::NumBins, {"-nbin", "--number_of_variance_bins"}, true},
     {Option::GeneNameFile, {"-mtx_genes", "--mtx_gene_name_file"}, true},
     {Option::CellNameFile, {"-mtx_cells", "--mtx_cell_name_file"}, true},
+    {Option::TemporaryFolder, {"-tmp", "--temporary-folder", "--temporary_folder"}, true},
     {Option::VarianceMethod, {"-v_m", "--v_method"}, true},
     // -gz and -npy also accept their older spellings.
     {Option::GzipOutput, {"-gz", "--gzip_output", "--gz", "--gzip-output"}, false},
@@ -217,6 +219,9 @@ ParseResult parse_options(int argc, char **argv, SanityOptions &options)
         case Option::CellNameFile:
             options.cell_name_file = value;
             break;
+        case Option::TemporaryFolder:
+            options.temporary_folder = value;
+            break;
         case Option::VarianceMethod:
             variance_method_str = value;
             break;
@@ -283,6 +288,7 @@ void show_usage()
               << "\t-mtx_genes,--mtx_gene_name_file\tSpecify the gene name text file (only needed if .mtx input file)\n"
               << "\t-mtx_cells,--mtx_cell_name_file\tSpecity the cell name text file (only needed if .mtx input file)\n"
               << "\t-d,--destination\tSpecify the destination path (default: pwd)\n"
+              << "\t-tmp,--temporary-folder\tFolder for the temporary file that holds the sorted entries of an .mtx input file that is not sorted by row (gene); it takes up to 16 bytes per entry and is removed when Sanity ends (default: the destination path)\n"
               << "\t-n,--n_threads\t\tSpecify the number of threads to be used (default: 4)\n"
               << "\t-e,--extended_output\tOption to print every output file (default: false, choice: false,0,true,1)\n"
               << "\t-gz,--gzip_output\tCompress the numerical text output files with gzip (.gz); overridden by -npy\n"

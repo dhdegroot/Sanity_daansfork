@@ -37,6 +37,11 @@ int main(int argc, char **argv)
     const int num_threads = options.num_threads;
     const int num_bins = options.num_bins;
 
+    // The output folder is made before the input is read: an MTX input that is not sorted by gene is sorted into a
+    // temporary file, which is by default made in the output folder.
+    if (!prepare_output_folder(options))
+        return 1;
+
     // counts will contain the index of the input: gene and cell counts and names, cell and gene totals, and where each gene's counts sit in the file.
     const CountIndex counts = load_count_index(options);
     const int num_genes = counts.num_genes; // G
@@ -58,8 +63,6 @@ int main(int argc, char **argv)
     for (int b = 0; b < num_bins; ++b)
         variance_grid_b[b] = options.variance_min * std::exp(log_variance_step * b);
 
-    if (!prepare_output_folder(options))
-        return 1;
     write_command_metadata(options, argc, argv);
     // Open every output file and write its header and the gene, cell and variance-grid identifiers.
     SanityOutput output(options, counts.gene_names_g, counts.cell_names_c, variance_grid_b);
@@ -82,7 +85,8 @@ int main(int argc, char **argv)
             {
                 if (!thread_reader) {
                     thread_reader = std::make_unique<sanity::DenseRowReader>(options.in_file, options.in_file_extension,
-                                                                             counts.mtx_rows_g, counts.tsv_offsets_g, num_cells);
+                                                                             counts.mtx_rows_g, counts.tsv_offsets_g, num_cells,
+                                                                             counts.sorted_mtx_entries);
                     umi_counts_c.resize(num_cells);
                 }
                 thread_reader->read_into(g, umi_counts_c.data());

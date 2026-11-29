@@ -5,10 +5,23 @@
 #include <cstdio>
 #include <ios>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #include <zlib.h>
 
+
+namespace sanity
+{
+class GeneSortedEntries; // See gene_sorted_entries.hpp.
+}
+
+// How index_mtx_counts sorts an MTX file whose entries are not sorted by gene.
+struct MtxSortSettings
+{
+    std::string scratch_folder = ".";            // The folder in which the temporary file with the sorted entries is made.
+    std::size_t chunk_entries = 8 * 1024 * 1024; // Entries held in memory at a time while sorting, at 32 bytes each.
+};
 
 struct RowBlock
 {
@@ -71,6 +84,10 @@ void index_tsv_counts(std::string in_file,
 // For mtx file
 // row_to_gene maps each (0-based) MTX row to the index of its gene among the kept genes, or -1 if the row has no counts.
 // mtx_rows_g holds the position and size of the entries of each kept gene.
+// The entries of a gene must be contiguous for Sanity to read them. If the file is not sorted by gene, its entries are
+// sorted into a temporary file (see gene_sorted_entries.hpp): sorted_entries then holds that file and the offsets in
+// mtx_rows_g refer to it. For a file that is sorted by gene, sorted_entries is left empty and the offsets refer to
+// the MTX file itself.
 void index_mtx_counts(std::string in_file,
                       int &num_input_rows,
                       int &num_genes,
@@ -79,7 +96,9 @@ void index_mtx_counts(std::string in_file,
                       std::vector<RowBlock> &mtx_rows_g,
                       std::vector<double> &cell_totals_c,
                       std::vector<double> &gene_totals_g,
-                      int num_threads = 4);
+                      int num_threads,
+                      const MtxSortSettings &sort_settings,
+                      std::shared_ptr<const sanity::GeneSortedEntries> &sorted_entries);
 
 std::vector<std::string> Read_CellNames(const std::string &filename);
 

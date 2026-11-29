@@ -9,9 +9,12 @@ namespace sanity {
 // Reads into caller-owned storage, preserving input order for duplicate entries.
 class DenseRowReader {
 public:
+    // For an MTX file that was not sorted by gene, `sorted_entries` holds its entries sorted into a temporary file,
+    // which is then read instead of the MTX file; the offsets in `blocks` refer to it.
     DenseRowReader(const std::string& filename, const std::string& format,
                    const std::vector<RowBlock>& blocks,
-                   const std::vector<std::streampos>& offsets, int cells);
+                   const std::vector<std::streampos>& offsets, int cells,
+                   std::shared_ptr<const GeneSortedEntries> sorted_entries = nullptr);
     ~DenseRowReader();
     DenseRowReader(const DenseRowReader&) = delete;
     DenseRowReader& operator=(const DenseRowReader&) = delete;

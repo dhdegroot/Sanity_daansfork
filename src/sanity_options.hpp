@@ -21,6 +21,8 @@ struct SanityOptions
     std::string gene_name_file = "none";    // Gene names of an MTX input (-mtx_genes).
     std::string cell_name_file = "none";    // Cell names of an MTX input (-mtx_cells).
     std::string out_folder = "./";          // Output folder, always ending in '/' (-d).
+    std::string temporary_folder;           // Folder for the temporary file with the sorted entries of an MTX input that
+                                            // is not sorted by gene (-tmp); empty means the output folder.
     int num_threads = 4;                    // -n
     bool extended_output = false;           // -e: every output file.
     double variance_min = 0.001;            // v_min, the smallest candidate gene variance (SI Section S1.1.4).

@@ -1,5 +1,6 @@
 #include "helpers/io/read_input_files.hpp"
 #include "helpers/io/fast_mtx_reader.hpp"
+#include "helpers/io/gene_sorted_entries.hpp"
 #include <chrono>
 #include <omp.h>
 #include <atomic>
@@ -516,8 +517,22 @@ void index_tsv_counts(std::string in_file,
     gene_totals_g.assign(kept_gene_totals_g.begin(), kept_gene_totals_g.end());
 }
 
-static void index_mtx_counts_serial(std::string in_file, int &num_input_rows, int &num_genes, int &num_cells, std::map<int, int> &row_to_gene, std::vector<RowBlock> &mtx_rows_g, std::vector<double> &cell_totals_c, std::vector<double> &gene_totals_g)
+// What the serial scan of an MTX file found out about the order of its entries.
+struct MtxScan
 {
+    bool sorted_by_row = true;         // Whether no entry has a lower row than the entry before it.
+    int unsorted_row = -1;             // If not: the (0-based) row of the first entry that is out of order,
+    int unsorted_previous_row = -1;    // and the row of the entry before it.
+    long long first_entry_offset = -1; // Position in the file of the first line after the line with the dimensions.
+    long long header_entries = -1;     // The number of entries that the header announces, or -1 if it gives none.
+    long long num_entries = 0;         // The number of entries that were read.
+};
+
+// Scans the MTX file once, in a single thread. If the file is not sorted by row, the offsets in mtx_rows_g are not
+// usable: the caller then has to sort the entries, for which mtx_rows_g does hold the number of entries of each gene.
+static MtxScan index_mtx_counts_serial(std::string in_file, int &num_input_rows, int &num_genes, int &num_cells, std::map<int, int> &row_to_gene, std::vector<RowBlock> &mtx_rows_g, std::vector<double> &cell_totals_c, std::vector<double> &gene_totals_g)
+{
+    MtxScan scan;
 
     FileReader reader(in_file);
     if (!reader.is_open())
@@ -586,6 +601,13 @@ static void index_mtx_counts_serial(std::string in_file, int &num_input_rows, in
             token = strtok(NULL, " \t");
             // Number of cells
             num_cells = std::stoi(token);
+            // Number of entries
+            token = strtok(NULL, " \t\r\n");
+            if (token != NULL)
+            {
+                scan.header_entries = std::stoll(token);
+            }
+            scan.first_entry_offset = reader.tellg();
             break;
         }
     }
@@ -652,14 +674,16 @@ static void index_mtx_counts_serial(std::string in_file, int &num_input_rows, in
             exit(EXIT_FAILURE);
         }
 
-        // Sorted-by-row check: smaller row index cannot follow larger
-        if (last_row_index > row_index)
+        // Sorted-by-row check: smaller row index cannot follow larger. The scan goes on if it does, since the
+        // caller needs the number of entries of every gene to sort them.
+        if (last_row_index > row_index && scan.sorted_by_row)
         {
-            fprintf(stderr, "Error: MTX file %s is not sorted by row. Row %d appears after row %d.\nRun scripts/sort_mtx_by_row.py on the file to sort it, e.g.: python3 sort_mtx_by_row.py -i %s\n", in_file.c_str(), row_index + 1, last_row_index + 1, in_file.c_str());
-            reader.close();
-            exit(EXIT_FAILURE);
+            scan.sorted_by_row = false;
+            scan.unsorted_row = row_index;
+            scan.unsorted_previous_row = last_row_index;
         }
         last_row_index = row_index;
+        scan.num_entries++;
 
         if (cell_index < 0 || cell_index >= num_cells)
         {
@@ -705,13 +729,16 @@ static void index_mtx_counts_serial(std::string in_file, int &num_input_rows, in
         }
     }
     cell_totals_c.assign(input_cell_totals_c.begin(), input_cell_totals_c.end());
+    return scan;
 }
 
 void index_mtx_counts(std::string in_file, int &num_input_rows, int &num_genes, int &num_cells, std::map<int, int> &row_to_gene,
                  std::vector<RowBlock> &mtx_rows_g, std::vector<double> &cell_totals_c, std::vector<double> &gene_totals_g,
-                 int num_threads)
+                 int num_threads, const MtxSortSettings &sort_settings,
+                 std::shared_ptr<const sanity::GeneSortedEntries> &sorted_entries)
 {
     const auto started = std::chrono::steady_clock::now();
+    sorted_entries.reset();
     const bool gzip_input = in_file.size() >= 3 && in_file.substr(in_file.size() - 3) == ".gz";
     bool fast_complete = false;
     int actual_threads = 1;
@@ -742,8 +769,36 @@ void index_mtx_counts(std::string in_file, int &num_input_rows, int &num_genes, 
     }
     if (!fast_complete)
     {
-        index_mtx_counts_serial(in_file, num_input_rows, num_genes, num_cells, row_to_gene, mtx_rows_g, cell_totals_c, gene_totals_g);
+        const MtxScan scan = index_mtx_counts_serial(in_file, num_input_rows, num_genes, num_cells, row_to_gene, mtx_rows_g, cell_totals_c, gene_totals_g);
         actual_threads = 1;
+        if (!scan.sorted_by_row)
+        {
+            // Sanity reads the entries of one gene at a time, so they have to be contiguous. Here they are not, so
+            // they are first sorted by gene into a temporary file, using a fixed amount of memory.
+            if (scan.header_entries >= 0 && scan.header_entries != scan.num_entries)
+            {
+                fprintf(stderr, "Error: MTX file %s holds %lld entries, while its header announces %lld\n", in_file.c_str(), scan.num_entries, scan.header_entries);
+                exit(EXIT_FAILURE);
+            }
+            const auto sort_started = std::chrono::steady_clock::now();
+            // The temporary file takes 16 bytes per entry while it is sorted, and 12 bytes per entry after that.
+            const double megabytes_per_byte = static_cast<double>(scan.num_entries) / (1024.0 * 1024.0);
+            fprintf(stdout, "MTX input is not sorted by row (gene): row %d appears after row %d. Sorting its %lld entries into a temporary file in %s, which takes %.1f MB while sorting and %.1f MB after that, and is removed when Sanity ends\n",
+                    scan.unsorted_row + 1, scan.unsorted_previous_row + 1, scan.num_entries, sort_settings.scratch_folder.c_str(),
+                    16 * megabytes_per_byte, sizeof(sanity::SortedEntry) * megabytes_per_byte);
+            fflush(stdout);
+            try
+            {
+                sorted_entries = std::make_shared<const sanity::GeneSortedEntries>(in_file, scan.first_entry_offset, num_input_rows, num_cells, sort_settings, mtx_rows_g, cell_totals_c, gene_totals_g);
+            }
+            catch (const std::exception &failure)
+            {
+                fprintf(stderr, "Error sorting MTX input %s: %s\n", in_file.c_str(), failure.what());
+                exit(EXIT_FAILURE);
+            }
+            fprintf(stdout, "MTX sorting complete: seconds=%.6f\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - sort_started).count());
+            fflush(stdout);
+        }
     }
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     fprintf(stdout, "MTX indexing complete: reader=%s threads=%d genes=%d cells=%d seconds=%.6f\n",

@@ -1,4 +1,5 @@
 #include "helpers/io/dense_row_reader.hpp"
+#include "helpers/io/gene_sorted_entries.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -110,15 +111,20 @@ struct DenseRowReader::Impl {
     bool gzip, opened = false;
     BufferedLines buffered;
     FileReader existing;
+    std::shared_ptr<const GeneSortedEntries> sorted; // The entries of an MTX file that was not sorted by gene.
+    std::vector<SortedEntry> sorted_buffer;
 
     Impl(const std::string& name, const std::string& kind,
-         const std::vector<RowBlock>& rows, const std::vector<std::streampos>& positions, int columns)
+         const std::vector<RowBlock>& rows, const std::vector<std::streampos>& positions, int columns,
+         std::shared_ptr<const GeneSortedEntries> sorted_entries)
         : filename(name), format(kind), blocks(rows), offsets(positions), cells(columns),
-          gzip(name.size() >= 3 && name.substr(name.size()-3) == ".gz") {
+          gzip(name.size() >= 3 && name.substr(name.size()-3) == ".gz"), sorted(std::move(sorted_entries)) {
         if (cells <= 0) throw std::runtime_error("Invalid row width");
+        if (sorted && format != "mtx") throw std::runtime_error("Sorted entries only exist for MTX input");
     }
     void open() {
         if (opened) return;
+        if (sorted) { opened = true; return; }
         if (format == "mtx" && !gzip) buffered.open(filename);
         else if (!existing.open(filename)) throw std::runtime_error("Cannot open row input");
         opened = true;
@@ -129,6 +135,16 @@ struct DenseRowReader::Impl {
         if (format == "mtx") {
             const auto& block = blocks.at(static_cast<std::size_t>(gene));
             std::fill(destination, destination+cells, 0.0);
+            if (sorted) {
+                // The entries were checked when they were sorted, and are in the order of the MTX file.
+                sorted_buffer.resize(block.nnz);
+                sorted->read(block.offset, block.nnz, sorted_buffer.data());
+                for (const SortedEntry& entry : sorted_buffer) {
+                    if (entry.cell < 0 || entry.cell >= cells) throw std::runtime_error("MTX column exceeds matrix dimensions");
+                    destination[entry.cell] = entry.count;
+                }
+                return;
+            }
             if (gzip) {
                 if (!existing.seekg(block.offset)) throw std::runtime_error("Cannot seek to MTX row");
             } else buffered.seek(block.offset);
@@ -175,8 +191,9 @@ struct DenseRowReader::Impl {
 
 DenseRowReader::DenseRowReader(const std::string& filename, const std::string& format,
                              const std::vector<RowBlock>& blocks,
-                             const std::vector<std::streampos>& offsets, int cells)
-    : implementation(std::make_unique<Impl>(filename, format, blocks, offsets, cells)) {}
+                             const std::vector<std::streampos>& offsets, int cells,
+                             std::shared_ptr<const GeneSortedEntries> sorted_entries)
+    : implementation(std::make_unique<Impl>(filename, format, blocks, offsets, cells, std::move(sorted_entries))) {}
 DenseRowReader::~DenseRowReader() = default;
 void DenseRowReader::read_into(int gene, double* destination) {
     implementation->read(gene, destination);

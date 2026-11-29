@@ -2,6 +2,7 @@
 #define SANITY_INPUT_HPP
 
 #include <ios>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,10 @@ struct CountIndex
     int num_genes = 0;                          // G, the number of genes with at least one count.
     int num_cells = 0;                          // C, the number of cells.
     int num_input_rows = 0;                     // Number of rows (genes) in the input file, including rows without counts.
-    std::vector<RowBlock> mtx_rows_g;           // Position and size of the entries of each kept gene in the MTX file.
+    std::vector<RowBlock> mtx_rows_g;           // Position and size of the entries of each kept gene in the MTX file,
+                                                // or in sorted_mtx_entries if that is set.
+    std::shared_ptr<const sanity::GeneSortedEntries> sorted_mtx_entries; // The entries of an MTX file that was not sorted
+                                                // by gene, sorted into a temporary file; empty for any other input.
     std::vector<std::streampos> tsv_offsets_g;  // Position of the row of each kept gene in the TSV file.
     std::vector<double> cell_totals_c;          // N_c, the total counts of each cell (SI Eq. 9).
     std::vector<double> gene_totals_g;          // n_g, the total counts of each gene (SI Eq. 15).

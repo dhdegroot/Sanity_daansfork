@@ -33,7 +33,7 @@ IO := helpers/io
 MATH := helpers/math
 
 SANITY_OBJS := sanity_main.o sanity_options.o sanity_input.o sanity_output.o gene_fit.o fit_frac.o \
-    read_input_files.o dense_row_reader.o npy_writer.o FukushimaLambertW.o
+    read_input_files.o gene_sorted_entries.o dense_row_reader.o npy_writer.o FukushimaLambertW.o
 
 Sanity: $(SANITY_OBJS) | $(BINDIR)
 	$(CC) $(CFLAGS) -o $(BINDIR)/Sanity $(SANITY_OBJS) $(LDFLAGS)
@@ -59,13 +59,16 @@ gene_fit.o: gene_fit.cpp gene_fit.hpp fit_frac.hpp
 fit_frac.o: fit_frac.cpp fit_frac.hpp $(MATH)/FukushimaLambertW.h
 	$(CC) $(CFLAGS) -c fit_frac.cpp
 
-dense_row_reader.o: $(IO)/dense_row_reader.cpp $(IO)/dense_row_reader.hpp $(IO)/read_input_files.hpp
+dense_row_reader.o: $(IO)/dense_row_reader.cpp $(IO)/dense_row_reader.hpp $(IO)/read_input_files.hpp $(IO)/gene_sorted_entries.hpp
 	$(CC) $(CFLAGS) -c $(IO)/dense_row_reader.cpp
+
+gene_sorted_entries.o: $(IO)/gene_sorted_entries.cpp $(IO)/gene_sorted_entries.hpp $(IO)/read_input_files.hpp
+	$(CC) $(CFLAGS) -c $(IO)/gene_sorted_entries.cpp
 
 npy_writer.o: $(IO)/npy_writer.cpp $(IO)/npy_writer.hpp
 	$(CC) $(CFLAGS) -c $(IO)/npy_writer.cpp
 
-read_input_files.o: $(IO)/read_input_files.cpp $(IO)/read_input_files.hpp $(IO)/fast_mtx_reader.hpp
+read_input_files.o: $(IO)/read_input_files.cpp $(IO)/read_input_files.hpp $(IO)/fast_mtx_reader.hpp $(IO)/gene_sorted_entries.hpp
 	$(CC) $(CFLAGS) -c $(IO)/read_input_files.cpp
 
 FukushimaLambertW.o: $(MATH)/FukushimaLambertW.cc $(MATH)/FukushimaLambertW.h

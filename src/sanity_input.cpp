@@ -11,8 +11,11 @@ CountIndex load_count_index(const SanityOptions &options)
     if (options.in_file_extension == "mtx")
     {
         std::map<int, int> row_to_gene; // Maps each MTX row to the index of its gene among the kept genes (-1 if the row has no counts).
+        MtxSortSettings sort_settings;
+        sort_settings.scratch_folder = options.temporary_folder.empty() ? options.out_folder : options.temporary_folder;
         index_mtx_counts(options.in_file, counts.num_input_rows, counts.num_genes, counts.num_cells, row_to_gene,
-                         counts.mtx_rows_g, counts.cell_totals_c, counts.gene_totals_g, options.num_threads);
+                         counts.mtx_rows_g, counts.cell_totals_c, counts.gene_totals_g, options.num_threads,
+                         sort_settings, counts.sorted_mtx_entries);
         counts.gene_names_g = Read_GeneNames(options.gene_name_file, row_to_gene, counts.num_genes);
         if (counts.gene_names_g.empty())
         {
