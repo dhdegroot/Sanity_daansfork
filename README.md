@@ -119,7 +119,7 @@ The per-gene vectors, one value per line in the order of `geneID.txt`, are alway
 * `gene_means.txt`: the mean LTQ *&mu;<sub>g</sub> = &lang;x\*<sub>gc</sub>&rang;* of each gene over all cells.
 * `gene_means_error_bars.txt`: the error bars (standard deviations) on *&mu;<sub>g</sub>*.
 * `gene_variances.txt`: the estimated variance *v<sub>g</sub>* of the LTQs *x<sub>gc</sub>* across cells. These variances are different, and generally larger, than the variance of the estimates in `ltqs_posterior.txt`, because they take the uncertainty on each *x<sub>gc</sub>* into account; when estimates of true gene expression variability are needed, use this file.
-* `signal_to_noise_per_gene.txt`: the signal-to-noise of each gene, the root mean square over the cells of the deviation of the posterior LTQ from the gene mean in units of its error bar, *sqrt(&lang;((x\*<sub>gc</sub> − &mu;<sub>g</sub>) / &epsilon;<sub>gc</sub>)<sup>2</sup>&rang;)*. A gene whose LTQs all lie within their error bars of the gene mean scores below 1; a gene above 1 varies between cells by more than the uncertainty on its LTQs. The value can be recomputed from `ltqs_posterior.txt`, `ltqs_posterior_error_bars.txt` and `gene_means.txt`, and is the quantity `Sanity_gene_correlation` applies its `-s2n` cut-off to. `Sanity_distance` uses a different ratio for its `-s2n` cut-off: the sample variance of the deviations over the mean squared error bar.
+* `gene_signal_to_noise.txt`: the signal-to-noise of each gene, the root mean square over the cells of the deviation of the posterior LTQ from the gene mean in units of its error bar, *sqrt(&lang;((x\*<sub>gc</sub> − &mu;<sub>g</sub>) / &epsilon;<sub>gc</sub>)<sup>2</sup>&rang;)*. A gene whose LTQs all lie within their error bars of the gene mean scores below 1; a gene above 1 varies between cells by more than the uncertainty on its LTQs. The value can be recomputed from `ltqs_posterior.txt`, `ltqs_posterior_error_bars.txt` and `gene_means.txt`, and is the quantity `Sanity_gene_correlation` applies its `-s2n` cut-off to. `Sanity_distance` uses a different ratio for its `-s2n` cut-off: the sample variance of the deviations over the mean squared error bar.
 
 Always written as well: `geneID.txt` and `cellID.txt`, the gene and cell IDs in the order of the rows and columns,
 and `sanity_command.txt`, which records the timestamp, the Sanity version, `# Method:` (the `-v_m` method),
@@ -150,7 +150,7 @@ and the command line.
 | Files | default (`-ltq posterior`) | `-ltq measured` | `-ltq both` | `-e 1` (any `-ltq`) |
 |:--|:--|:--|:--|:--|
 | per-cell matrices | `ltqs_posterior`, `ltqs_posterior_error_bars` | `ltqs_measurement_approx`, `ltqs_measurement_approx_error_bars` | both pairs | both pairs + `gene_variances_likelihood` |
-| always | `gene_means`, `gene_means_error_bars`, `gene_variances`, `signal_to_noise_per_gene`, `geneID.txt`, `cellID.txt`, `sanity_command.txt` | the same | the same | the same + `gene_variances_grid.npy` with `-npy` |
+| always | `gene_means`, `gene_means_error_bars`, `gene_variances`, `gene_signal_to_noise`, `geneID.txt`, `cellID.txt`, `sanity_command.txt` | the same | the same | the same + `gene_variances_grid.npy` with `-npy` |
 
 The numerical files are `.txt`, `.txt.gz` with `-gz` or `.npy` with `-npy`.
 
@@ -165,7 +165,7 @@ as NPY, with the EAP gene variances that Bonsai needs, so a Bonsai run needs no 
 
 The folder then holds `ltqs_measurement_approx.npy` and `ltqs_measurement_approx_error_bars.npy` (float32,
 `(genes, cells)`), `gene_means.npy`, `gene_means_error_bars.npy`, `gene_variances.npy` and
-`signal_to_noise_per_gene.npy` (float64, `(genes, 1)`),
+`gene_signal_to_noise.npy` (float64, `(genes, 1)`),
 `geneID.txt`, `cellID.txt` and `sanity_command.txt`, which records `# Output mode: bonsai` and
 `# LTQ estimate: measured`. Bonsai reads the files by name and checks the two lines. Any other output option
 combines with the preset as usual (`-e 1` adds the posterior files and the likelihood table); an explicit `-v_m`

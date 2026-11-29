@@ -30,7 +30,7 @@
   1/sqrt(n_g f*_gc): `ltqs_measurement_approx` and `ltqs_measurement_approx_error_bars`, written with
   `-e 1`, in Bonsai output mode, or selected with the new `--ltq-estimate` (`-ltq`) option (`posterior`, `measured`
   or `both`); `sanity_command.txt` records `# LTQ estimate:`.
-- `signal_to_noise_per_gene`, always written with the other per-gene vectors: the signal-to-noise of each gene,
+- `gene_signal_to_noise`, always written with the other per-gene vectors: the signal-to-noise of each gene,
   the root mean square over the cells of (x*_gc - mu_g) / epsilon_gc, the deviation of the posterior LTQ from the
   gene mean in units of its error bar. It is the quantity `Sanity_gene_correlation` applies its `-s2n` cut-off to.
 - `tests/compare_numpy_fit.py`: an independent NumPy implementation of the fit's equations that the output is

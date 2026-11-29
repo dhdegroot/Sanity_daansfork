@@ -59,7 +59,7 @@ def main():
                         assert f"up to {threads or 4} threads" in log, log
                     for field in ["ltqs_measurement_approx", "ltqs_measurement_approx_error_bars",
                                   "gene_means", "gene_means_error_bars", "gene_variances",
-                                  "signal_to_noise_per_gene"]:
+                                  "gene_signal_to_noise"]:
                         np.testing.assert_array_equal(np.load(reference / (field + ".npy")),
                                                       np.load(output / (field + ".npy")))
                     for field in ["geneID.txt", "cellID.txt"]:

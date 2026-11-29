@@ -33,7 +33,7 @@ const char *field_file_name(OutputField field)
     case OutputField::MeanLtq: return "gene_means";
     case OutputField::MeanLtqError: return "gene_means_error_bars";
     case OutputField::GeneVariance: return "gene_variances";
-    case OutputField::SignalToNoise: return "signal_to_noise_per_gene";
+    case OutputField::SignalToNoise: return "gene_signal_to_noise";
     case OutputField::VarianceLikelihood: return "gene_variances_likelihood";
     }
     throw std::logic_error("Unknown output field");

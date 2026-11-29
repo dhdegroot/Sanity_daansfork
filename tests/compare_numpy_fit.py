@@ -276,7 +276,7 @@ def main():
         "gene_means": ("mu", "value"),
         "gene_means_error_bars": ("sigma_mu_sq", "sqrt"),
         "gene_variances": ("v", "value"),
-        "signal_to_noise_per_gene": ("snr", "value"),
+        "gene_signal_to_noise": ("snr", "value"),
         "gene_variances_likelihood": ("P", "value"),
     }
     for method in ["MAP", "MLE", "EAP", "MARG"]:
