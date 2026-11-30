@@ -53,4 +53,13 @@ RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c
                                          VarianceMethod variance_method, const std::vector<double>& log_cell_totals_c,
                                          double sum_cell_totals, GeneWorkspace& workspace);
 
+// P(v_b | n_g), the normalised posterior over the grid (SI Eq. 34), from L(v_b) and its maximum over the grid.
+void normalise_posterior(const std::vector<double>& log_likelihood_b, double max_log_likelihood,
+                         std::vector<double>& variance_likelihood_b);
+
+// The grid point whose v_b is reported by the MLE, MAP and EAP methods; max_likelihood_bin is the first grid point
+// with the largest L(v_b). Throws for MARG, which does not select a grid point.
+int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_b,
+                        const std::vector<double>& variance_grid_b, int max_likelihood_bin);
+
 #endif

@@ -74,8 +74,8 @@ static BinSummary bin_log_likelihood(const std::vector<double>& umi_counts_c, co
 }
 
 // P(v_b | n_g), the normalised posterior over the grid (SI Eq. 34), from L(v_b) and its maximum over the grid.
-static void normalise_posterior(const std::vector<double>& log_likelihood_b, double max_log_likelihood,
-                                std::vector<double>& variance_likelihood_b)
+void normalise_posterior(const std::vector<double>& log_likelihood_b, double max_log_likelihood,
+                         std::vector<double>& variance_likelihood_b)
 {
     const int num_bins = static_cast<int>(log_likelihood_b.size());
     double likelihood_sum = 0.0; // The normalisation, sum_b exp(L_b).
@@ -92,8 +92,8 @@ static void normalise_posterior(const std::vector<double>& log_likelihood_b, dou
 }
 
 // The grid point whose v_b is reported by the MLE, MAP and EAP methods.
-static int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_b,
-                               const std::vector<double>& variance_grid_b, int max_likelihood_bin)
+int select_variance_bin(VarianceMethod variance_method, const std::vector<double>& variance_likelihood_b,
+                        const std::vector<double>& variance_grid_b, int max_likelihood_bin)
 {
     const int num_bins = static_cast<int>(variance_grid_b.size());
     int selected_bin = 0;

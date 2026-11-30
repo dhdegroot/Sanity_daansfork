@@ -1,3 +1,17 @@
+## [Unreleased]
+### Added
+- GPU fitting for MAP, MLE and EAP (`src/gpu/`, `src/sanity_gpu.cpp`).
+  When Sanity is built with CUDA and a GPU is visible, the genes are fitted in batches on every visible GPU, MIG slices included, with one host thread per GPU.
+  The estimates are those of the CPU fit and match it to rounding; `tests/compare_gpu.py` compares the two.
+  MARG runs on the CPU.
+- `--device auto|cpu|gpu` chooses where the genes are fitted.
+  `auto`, the default, uses the GPUs if any can be used and the CPU otherwise; `gpu` stops with an error instead of falling back to the CPU.
+- `--batch-genes` sets the number of genes fitted together on each GPU (default 256).
+- `sanity_command.txt` records what fitted the genes on a `# Device:` line.
+
+### Changed
+- `make` builds the GPU code when `nvcc` is found, for every major GPU architecture (`CUDA_ARCH=all-major`), with the CUDA runtime linked statically; `make GPU=0` builds for the CPU only.
+
 ## [3.0.0] - 2026-11-29
 ### Changed
 - Every output file is named after what it holds, whatever the options of the run: `ltqs_posterior`,
