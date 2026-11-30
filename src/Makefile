@@ -53,10 +53,10 @@ sanity_input.o: sanity_input.cpp sanity_input.hpp sanity_options.hpp gene_fit.hp
 sanity_output.o: sanity_output.cpp sanity_output.hpp sanity_options.hpp gene_fit.hpp logging.hpp Version.h $(IO)/writer.hpp $(IO)/npy_writer.hpp
 	$(CC) $(CFLAGS) -c sanity_output.cpp
 
-gene_fit.o: gene_fit.cpp gene_fit.hpp fit_frac.hpp
+gene_fit.o: gene_fit.cpp gene_fit.hpp fit_formulae.hpp fit_frac.hpp
 	$(CC) $(CFLAGS) -c gene_fit.cpp
 
-fit_frac.o: fit_frac.cpp fit_frac.hpp $(MATH)/FukushimaLambertW.h
+fit_frac.o: fit_frac.cpp fit_frac.hpp fit_formulae.hpp $(MATH)/FukushimaLambertW.h
 	$(CC) $(CFLAGS) -c fit_frac.cpp
 
 dense_row_reader.o: $(IO)/dense_row_reader.cpp $(IO)/dense_row_reader.hpp $(IO)/read_input_files.hpp $(IO)/gene_sorted_entries.hpp
