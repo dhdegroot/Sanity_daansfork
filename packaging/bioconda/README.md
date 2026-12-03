@@ -34,8 +34,14 @@ packaging/bioconda/build_local.sh
 ```
 
 It ends with `BUILD SUCCESS` and the command that installs the built package into a new environment. To compare the
-results of that installation with the references, put it first on the `PATH` and run `tests/compare.py` as the
-[README](../../README.md) describes.
+results of that installation with the references, add `numpy` to that environment, activate it, and run
+`tests/compare.py` (see [tests/README.md](../../tests/README.md)) on the installed program, which the script looks
+for in `bin`:
+
+```
+mkdir -p bin && ln -sf "$(command -v Sanity)" bin/Sanity
+cd tests && python3 compare.py
+```
 
 On macOS, conda builds with clang and libc++, not with the GCC of Homebrew that the Makefile looks for by default.
 If the build fails there, send the whole output: the likely places are the flags that `build.sh` adds for macOS.
