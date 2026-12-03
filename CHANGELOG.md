@@ -10,6 +10,8 @@
 - `sanity_command.txt` records what fitted the genes on a `# Device:` line.
 
 ### Changed
+- `make` builds `Sanity_distance` and `Sanity_gene_correlation` together with `Sanity`, and `make install` copies the three to `$(PREFIX)/bin` (default `/usr/local/bin`).
+- The Makefile takes the compiler from `CXX` (`make CC=...` still works) and adds `CPPFLAGS`, `CXXFLAGS` and `LDFLAGS` after its own flags, as packaging tools expect. A `CXX` in the environment is now used; before, Linux builds always used `g++`.
 - `make` builds the GPU code when `nvcc` is found, for every major GPU architecture (`CUDA_ARCH=all-major`), with the CUDA runtime linked statically; `make GPU=0` builds for the CPU only.
 
 ## [3.0.0] - 2026-11-29

@@ -272,16 +272,18 @@ git clone https://github.com/jmbreda/Sanity.git
 		```
 		port install gcc13
 		```
-		&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Tell the Makefile to use it by compiling with `make CC=g++-mp-13` (adjust the version number to the package you installed).
+		&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Tell the Makefile to use it by compiling with `make CXX=g++-mp-13` (adjust the version number to the package you installed).
 * Move to the source code directory and compile.
 ```
 cd Sanity/src
 make
 ```
-* The binary file is located in
+* The binary files `Sanity`, `Sanity_distance` and `Sanity_gene_correlation` are located in
 ```
-Sanity/bin/Sanity
+Sanity/bin
 ```
+* Optionally, `make install` copies them to `/usr/local/bin`, or to the `bin` folder of another place with `make install PREFIX=/some/place`.
+* `make` compiles with the compiler in `CXX` (default: `g++`) and adds `CPPFLAGS`, `CXXFLAGS` and `LDFLAGS`, from the environment or the command line, after its own flags.
 * GPU support (optional; Linux with an NVIDIA GPU)
 	* If the CUDA compiler `nvcc` is on the `PATH`, `make` also builds the GPU code; otherwise it builds Sanity for the CPU only. `make GPU=0` builds for the CPU only even if `nvcc` is present.
 	* The GPU code is built for every major GPU architecture of the installed CUDA version (`CUDA_ARCH=all-major`), with code that the driver compiles for newer GPUs, so one binary runs on any NVIDIA GPU that this CUDA version supports. `make CUDA_ARCH=native` builds only for the GPUs of the machine, which compiles faster.
@@ -323,15 +325,7 @@ Options:
 ### Installation
 Same dependencies as Sanity (see above).
 
-* Move to the source code directory and compile.
-```
-cd Sanity/src
-make Sanity_distance
-```
-* The binary file is located in
-```
-Sanity/bin/Sanity_distance
-```
+`make` in `Sanity/src` builds `Sanity/bin/Sanity_distance` together with Sanity; `make Sanity_distance` builds it alone.
 
 <a name="sorting-mtx-file-by-row-gene-indices"></a>
 ### MTX files that are not sorted by row (gene) indices
