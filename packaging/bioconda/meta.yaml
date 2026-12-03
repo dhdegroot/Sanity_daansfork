@@ -48,8 +48,7 @@ about:
   home: https://github.com/nimwegenLab/Sanity
   dev_url: https://github.com/nimwegenLab/Sanity
   doc_url: https://github.com/nimwegenLab/Sanity/blob/v{{ version }}/README.md
-  # TODO: confirm with the authors whether this is GPL-3.0-only or GPL-3.0-or-later
-  license: GPL-3.0-only
+  license: GPL-3.0-or-later
   license_family: GPL3
   license_file: LICENSE
   summary: "Sanity: Bayesian normalisation of single-cell RNA-seq counts that corrects for sampling noise"
@@ -64,8 +63,10 @@ extra:
   additional-platforms:
     - linux-aarch64
     - osx-arm64
-  # TODO: confirm the maintainers
   recipe-maintainers:
     - nstjhp
+    - dhdegroot
+    - mikhail-pachkov
+    - jmbreda
   identifiers:
     - doi:10.1038/s41587-021-00875-x

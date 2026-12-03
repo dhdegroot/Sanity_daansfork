@@ -18,13 +18,31 @@ It needs a release of Sanity that has the Makefile of this branch (`CXX`, `CXXFL
 
 1. Tag the release, then set `version` and the `sha256` of the release tarball in `meta.yaml`
    (`curl -L <url> | sha256sum`).
-2. Confirm `license` (`GPL-3.0-only` or `GPL-3.0-or-later`) and `recipe-maintainers`.
+2. Everyone under `recipe-maintainers` agrees to be listed: Bioconda pings them on the pull request and on
+   every later update of the recipe.
 3. Build and test on macOS (see below); so far only linux-64 has been built.
 
 ## Building it locally
 
-In an environment with `bioconda-utils` (`mamba create -n bioconda -c conda-forge -c bioconda bioconda-utils`) and a
-clone of bioconda-recipes:
+`build_local.sh` builds the package from this checkout (the tracked files, with their uncommitted changes) and runs
+the tests of the recipe. It needs an environment with `bioconda-utils`, on Linux or macOS (Intel or Apple Silicon):
+
+```
+mamba create -n bioconda -c conda-forge -c bioconda bioconda-utils
+mamba activate bioconda
+packaging/bioconda/build_local.sh
+```
+
+It ends with `BUILD SUCCESS` and the command that installs the built package into a new environment. To compare the
+results of that installation with the references, put it first on the `PATH` and run `tests/compare.py` as the
+[README](../../README.md) describes.
+
+On macOS, conda builds with clang and libc++, not with the GCC of Homebrew that the Makefile looks for by default.
+If the build fails there, send the whole output: the likely places are the flags that `build.sh` adds for macOS.
+
+## Checking the recipe as Bioconda does
+
+In a clone of bioconda-recipes:
 
 ```
 cp -r packaging/bioconda path/to/bioconda-recipes/recipes/sanity
@@ -33,7 +51,6 @@ bioconda-utils lint recipes config.yml --packages sanity
 bioconda-utils build recipes config.yml --packages sanity
 ```
 
-To build from a local checkout instead of a release, replace `url` and `sha256` under `source:` with
-`path: /path/to/Sanity` (run `make clean` there first, so that no object files are copied), and set `version` to the
-one in `src/Version.h`. With Docker, add `--docker --mulled-test` to build in Bioconda's own build image and test
-the package in an otherwise empty container, as Bioconda's CI does.
+With Docker, add `--docker --mulled-test` to build in Bioconda's own build image and test the package in an
+otherwise empty container, as Bioconda's CI does. On a Mac with Docker this builds the Linux package of the Mac's
+architecture, which is the only way to try linux-aarch64 before the pull request.
