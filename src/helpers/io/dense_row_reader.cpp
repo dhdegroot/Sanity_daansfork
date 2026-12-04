@@ -1,5 +1,6 @@
 #include "helpers/io/dense_row_reader.hpp"
 #include "helpers/io/gene_sorted_entries.hpp"
+#include "helpers/io/parse_double.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -43,8 +44,7 @@ double count_value(std::string_view token) {
         integer <= (std::uint64_t{1} << 53)) {
         value = static_cast<double>(integer);
     } else {
-        const auto parsed = std::from_chars(token.data(), token.data()+token.size(), value);
-        if (parsed.ec != std::errc{} || parsed.ptr != token.data()+token.size())
+        if (!parse_double(token.data(), token.data()+token.size(), value))
             throw std::runtime_error("Invalid MTX count");
     }
     if (!std::isfinite(value) || value < 0) throw std::runtime_error("Invalid count");

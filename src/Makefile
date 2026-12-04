@@ -102,16 +102,16 @@ batch_fit_stub.o: gpu/batch_fit_stub.cpp gpu/batch_fit.hpp gene_fit.hpp
 fit_frac.o: fit_frac.cpp fit_frac.hpp fit_formulae.hpp $(MATH)/FukushimaLambertW.h
 	$(CXX) $(SANITY_CXXFLAGS) -c fit_frac.cpp
 
-dense_row_reader.o: $(IO)/dense_row_reader.cpp $(IO)/dense_row_reader.hpp $(IO)/read_input_files.hpp $(IO)/gene_sorted_entries.hpp
+dense_row_reader.o: $(IO)/dense_row_reader.cpp $(IO)/dense_row_reader.hpp $(IO)/read_input_files.hpp $(IO)/gene_sorted_entries.hpp $(IO)/parse_double.hpp
 	$(CXX) $(SANITY_CXXFLAGS) -c $(IO)/dense_row_reader.cpp
 
-gene_sorted_entries.o: $(IO)/gene_sorted_entries.cpp $(IO)/gene_sorted_entries.hpp $(IO)/read_input_files.hpp
+gene_sorted_entries.o: $(IO)/gene_sorted_entries.cpp $(IO)/gene_sorted_entries.hpp $(IO)/read_input_files.hpp $(IO)/parse_double.hpp
 	$(CXX) $(SANITY_CXXFLAGS) -c $(IO)/gene_sorted_entries.cpp
 
 npy_writer.o: $(IO)/npy_writer.cpp $(IO)/npy_writer.hpp
 	$(CXX) $(SANITY_CXXFLAGS) -c $(IO)/npy_writer.cpp
 
-read_input_files.o: $(IO)/read_input_files.cpp $(IO)/read_input_files.hpp $(IO)/fast_mtx_reader.hpp $(IO)/gene_sorted_entries.hpp
+read_input_files.o: $(IO)/read_input_files.cpp $(IO)/read_input_files.hpp $(IO)/fast_mtx_reader.hpp $(IO)/gene_sorted_entries.hpp $(IO)/parse_double.hpp
 	$(CXX) $(SANITY_CXXFLAGS) -c $(IO)/read_input_files.cpp
 
 FukushimaLambertW.o: $(MATH)/FukushimaLambertW.cc $(MATH)/FukushimaLambertW.h
