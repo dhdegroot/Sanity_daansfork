@@ -22,7 +22,7 @@
 //      the grid makes the cell estimates at every grid point and averages them over the posterior of v_g (MARG).
 // Both branches make the cell estimates with the same functions: reconstruct_fractions (fit_frac.cpp), which gives
 // f*_gc back from q_g, compute_ltqs, which turns f*_gc into x*_gc and the sums over cells that the error bars need,
-// and cell_error_bars, which gives the error bars and the measurement LTQ of one cell. The renormalised variances
+// and cell_error_bars, which gives the error bars, the measurement LTQ and the noise on the signal of one cell. The renormalised variances
 // v_gc = v_g / (n_g f*_gc v_g + 1) are never stored: they are computed in the first pass for their average and again in the second.
 // MARG averages the cell estimates over the grid as it goes, so no estimates are stored per grid point.
 
@@ -35,6 +35,9 @@ GeneWorkspace::GeneWorkspace(int num_cells, int num_bins, VarianceMethod varianc
         bin_ltq_c.resize(num_cells);
         ltq_spread_c.resize(num_cells);
         measured_ltq_spread_c.resize(num_cells);
+        signal_c.resize(num_cells);
+        signal_spread_c.resize(num_cells);
+        signal_error_sq_c.resize(num_cells);
     }
 }
 
@@ -79,12 +82,21 @@ struct CellErrorBars
     double ltq_error_sq;          // epsilon_gc^2, the posterior variance of x_gc
     double measured_ltq;          // x^m_gc, the measurement LTQ
     double measured_ltq_error_sq; // 1/(n_g f*_gc), its squared error bar
+    double signal_error_sq;       // epsilon_s,gc^2, the posterior variance of the signal s_gc = x_gc - <x_g>
 };
 
 // The error bars and the measurement LTQ of one cell at one v_g, from its fraction f*_gc, its x*_gc, the mean
 // <x*> and the sums of the first pass. expected_count = n_g f*_gc, gene_variance = v_g.
+// The signal of a cell is the deviation of its LTQ from the mean LTQ of the gene, s_gc = x_gc - <x_g>, and its
+// posterior variance is the noise of the signal-to-noise. With the shrinkage rho_gc = 1 - v_gc/v_g and its mean
+// <rho> over the cells,
+//   epsilon_s,gc^2 = v_g (1 - rho_gc) - (v_g/C) (1 - rho_gc^2/<rho>).
+// It is smaller than epsilon_gc^2 because the uncertainty on the mean shifts every x_gc together and leaves the
+// deviations from the mean as they are; for a gene with few counts the difference is about 1/n_g.
+// It is written below as v_g [(1 - rho_gc) + ((1 - <rho>) - (1 - rho_gc)(1 + rho_gc)) / (C <rho>)], which has
+// no cancellation when rho_gc is close to one.
 static inline CellErrorBars cell_error_bars(double expected_count, double ltq, double mean_ltq, double gene_variance,
-                                            const CellSums& sums)
+                                            const CellSums& sums, int num_cells)
 {
     const double scaled_expected_count = expected_count * gene_variance;                   // n_g f*_gc v_g
     const double renormalised_variance = gene_variance / (scaled_expected_count + 1.0);    // v_gc, the posterior variance with mu_g fixed
@@ -93,6 +105,10 @@ static inline CellErrorBars cell_error_bars(double expected_count, double ltq, d
     bars.ltq_error_sq = renormalised_variance + renormalised_variance * renormalised_variance / (gene_variance * sums.sum_shrinkage);
     bars.measured_ltq = ltq + (ltq - mean_ltq) / scaled_expected_count; // x*_gc with the prior divided out
     bars.measured_ltq_error_sq = 1.0 / expected_count;                   // the inverse of the Poisson precision n_g f*_gc
+    const double inverse_curvature = 1.0 / (scaled_expected_count + 1.0);  // 1 - rho_gc
+    const double shrinkage = scaled_expected_count * inverse_curvature;    // rho_gc
+    bars.signal_error_sq = gene_variance * (inverse_curvature
+        + (sums.sum_inverse_curvature / num_cells - inverse_curvature * (1.0 + shrinkage)) / sums.sum_shrinkage);
     return bars;
 }
 
@@ -239,20 +255,25 @@ static void estimate_at_selected_bin(int selected_bin, const std::vector<double>
     const CellSums sums = compute_ltqs(fractions_c, log_gene_total, gene_total * gene_variance, log_cell_totals_c, result.ltq_c.data());
     result.mean_ltq = sums.sum_ltq / num_cells; // mu_g = <x*>
     result.mean_ltq_error_sq = mean_ltq_error_sq_from_sums(sums, gene_variance, num_cells); // sigma_mu^2
+    double sum_squared_ratio = 0.0; // sum_c (s*_gc / epsilon_s,gc)^2, summed over the cells in order.
     for (int c = 0; c < num_cells; ++c)
     {
-        const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], result.ltq_c[c], result.mean_ltq, gene_variance, sums);
+        const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], result.ltq_c[c], result.mean_ltq, gene_variance, sums, num_cells);
         result.ltq_error_sq_c[c] = bars.ltq_error_sq;
         result.measured_ltq_c[c] = bars.measured_ltq;
         result.measured_ltq_error_sq_c[c] = bars.measured_ltq_error_sq;
+        const double signal = result.ltq_c[c] - result.mean_ltq; // s*_gc
+        sum_squared_ratio += signal * signal / bars.signal_error_sq;
     }
+    result.signal_to_noise = std::sqrt(sum_squared_ratio / num_cells);
 }
 
 // MARG: make the cell estimates at every grid point and average everything over the posterior P(v_b | n_g).
 // The reported v_g is the posterior mean of the variance.
 // The averages over the grid are accumulated one grid point at a time with West's weighted update of the mean and
 // the spread, so only the x*_gc of the current grid point are held. x^m_gc and its error bar are averaged in the
-// same way as x*_gc, with 1/(n_g f*_gc(v_b)) as the variance at each grid point.
+// same way as x*_gc, with 1/(n_g f*_gc(v_b)) as the variance at each grid point, and so are the signal
+// s*_gc(v_b) = x*_gc(v_b) - mu_g(v_b) and its variance epsilon_s,gc^2(v_b), for the signal-to-noise.
 static void marginalise_over_variance(const std::vector<double>& umi_counts_c, double gene_total, double log_gene_total,
                                       const std::vector<double>& variance_grid_b, const std::vector<double>& log_cell_totals_c,
                                       GeneWorkspace& workspace, RowComputation& result)
@@ -275,6 +296,12 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
     std::fill(measured_ltq_c.begin(), measured_ltq_c.end(), 0.0);
     std::fill(measured_ltq_spread_c.begin(), measured_ltq_spread_c.end(), 0.0);
     std::fill(measured_ltq_error_sq_c.begin(), measured_ltq_error_sq_c.end(), 0.0);
+    std::vector<double>& signal_c = workspace.signal_c;                   // sum_b P(v_b) s*_gc(v_b)
+    std::vector<double>& signal_spread_c = workspace.signal_spread_c;     // The spread of s*_gc(v_b) over the grid.
+    std::vector<double>& signal_error_sq_c = workspace.signal_error_sq_c; // sum_b P(v_b) epsilon_s,gc^2(v_b)
+    std::fill(signal_c.begin(), signal_c.end(), 0.0);
+    std::fill(signal_spread_c.begin(), signal_spread_c.end(), 0.0);
+    std::fill(signal_error_sq_c.begin(), signal_error_sq_c.end(), 0.0);
 
     // Second pass over the grid: the cell estimates at every grid point with nonzero weight.
     double weight_so_far = 0.0; // sum of P(v_b) over the grid points seen so far.
@@ -289,7 +316,7 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
         const double bin_mean_ltq = sums.sum_ltq / num_cells; // mu_g(v_b)
         for (int c = 0; c < num_cells; ++c)
         {
-            const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], bin_ltq_c[c], bin_mean_ltq, bin_variance, sums);
+            const CellErrorBars bars = cell_error_bars(gene_total * fractions_c[c], bin_ltq_c[c], bin_mean_ltq, bin_variance, sums, num_cells);
             const double deviation = bin_ltq_c[c] - ltq_c[c];
             ltq_c[c] += (weight / weight_so_far) * deviation;
             ltq_spread_c[c] += weight * deviation * (bin_ltq_c[c] - ltq_c[c]);
@@ -298,6 +325,11 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
             measured_ltq_c[c] += (weight / weight_so_far) * measured_deviation;
             measured_ltq_spread_c[c] += weight * measured_deviation * (bars.measured_ltq - measured_ltq_c[c]);
             measured_ltq_error_sq_c[c] += weight * bars.measured_ltq_error_sq;
+            const double bin_signal = bin_ltq_c[c] - bin_mean_ltq; // s*_gc(v_b)
+            const double signal_deviation = bin_signal - signal_c[c];
+            signal_c[c] += (weight / weight_so_far) * signal_deviation;
+            signal_spread_c[c] += weight * signal_deviation * (bin_signal - signal_c[c]);
+            signal_error_sq_c[c] += weight * bars.signal_error_sq;
         }
     }
     // <epsilon^2(v_b)> + <(x*(v_b) - x^marg)^2>; P(v_b) sums to one.
@@ -306,6 +338,13 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
         ltq_error_sq_c[c] += ltq_spread_c[c];
         measured_ltq_error_sq_c[c] += measured_ltq_spread_c[c];
     }
+    // The signal-to-noise from the averaged signal and its variance, which has the same two parts.
+    double sum_squared_ratio = 0.0;
+    for (int c = 0; c < num_cells; ++c)
+    {
+        sum_squared_ratio += signal_c[c] * signal_c[c] / (signal_error_sq_c[c] + signal_spread_c[c]);
+    }
+    result.signal_to_noise = std::sqrt(sum_squared_ratio / num_cells);
 
     // The mean LTQ averaged over the grid, and its variance with sigma_mu^2(v_b) from stage 1.
     double mean_ltq = 0.0;
@@ -329,22 +368,6 @@ static void marginalise_over_variance(const std::vector<double>& umi_counts_c, d
         gene_variance += variance_grid_b[b] * variance_likelihood_b[b];
     }
     result.gene_variance = gene_variance;
-}
-
-// The signal-to-noise of the gene, from the reported estimates of any variance method: the root mean square over the
-// cells of the deviation of x*_gc from mu_g in units of its posterior error bar epsilon_gc. A gene whose LTQs all lie
-// within their error bars of the mean scores below 1. The sum runs over the cells in order, so it does not depend on
-// the number of threads.
-static double signal_to_noise(const RowComputation& result)
-{
-    const std::size_t num_cells = result.ltq_c.size();
-    double sum_squared_ratio = 0.0;
-    for (std::size_t c = 0; c < num_cells; ++c)
-    {
-        const double deviation = result.ltq_c[c] - result.mean_ltq;
-        sum_squared_ratio += deviation * deviation / result.ltq_error_sq_c[c];
-    }
-    return std::sqrt(sum_squared_ratio / static_cast<double>(num_cells));
 }
 
 RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c, double gene_total, const std::vector<double> &variance_grid_b,
@@ -399,6 +422,5 @@ RowComputation get_gene_expression_level(const std::vector<double> &umi_counts_c
         const int selected_bin = select_variance_bin(variance_method, result.variance_likelihood_b, variance_grid_b, max_likelihood_bin);
         estimate_at_selected_bin(selected_bin, umi_counts_c, gene_total, log_gene_total, variance_grid_b, log_cell_totals_c, workspace, result);
     }
-    result.signal_to_noise = signal_to_noise(result);
     return result;
 }

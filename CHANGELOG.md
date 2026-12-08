@@ -1,3 +1,18 @@
+## [3.1.0] - 2026-12-08
+### Changed
+- `gene_signal_to_noise` divides the signal x*_gc - mu_g by the posterior error bar on that deviation instead of
+  the posterior error bar on x_gc. The error bar on x_gc includes the uncertainty on the gene mean, which shifts
+  every x_gc together and does not change the deviations from the mean. With rho_gc = n_g f*_gc v_g /
+  (n_g f*_gc v_g + 1) and <rho> its mean over the cells, the squared error bar on the deviation is
+  v_g (1 - rho_gc) - (v_g / C) (1 - rho_gc^2 / <rho>); MARG averages it over the grid and adds the spread of the
+  deviation over the grid. No other output file changes. The value rises for genes with few counts, by a factor
+  of about sqrt(1 + 1/(n_g v_g)), and falls for genes in which a few cells have much more precise LTQs than the
+  gene mean, because the error bar on their deviation cannot be smaller than that of the mean.
+- `Sanity_gene_correlation` and `Sanity_distance` read `gene_signal_to_noise.txt` and apply `-s2n` to it instead
+  of computing a ratio from the posterior LTQs and their error bars. For `Sanity_distance` this replaces its own
+  ratio (the sample variance of the deviations over the mean squared error bar), so both tools now select the
+  same genes at the same cut-off. An output folder written by 3.0.0 holds the previous definition of the file.
+
 ## [3.0.0] - 2026-11-29
 ### Changed
 - Every output file is named after what it holds, whatever the options of the run: `ltqs_posterior`,

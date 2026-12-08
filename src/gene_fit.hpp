@@ -25,7 +25,7 @@ struct RowComputation
     double mean_ltq;                             // mu_g = <x*_g>, the mean LTQ of the gene over the cells (MARG: averaged over the grid).
     double mean_ltq_error_sq;                    // sigma_mu^2, the variance of mu_g (MARG: averaged, plus the spread over the grid).
     double gene_variance;                        // v_g, the prior variance of the LTQs across cells.
-    double signal_to_noise;                      // The root mean square over the cells of (x*_gc - mu_g) / epsilon_gc: how far the reported LTQs of the gene lie from its mean, in units of their error bars.
+    double signal_to_noise;                      // The root mean square over the cells of s*_gc / epsilon_s,gc, with the signal s*_gc = x*_gc - mu_g and epsilon_s,gc^2 the posterior variance of x_gc - <x_g> (MARG: both averaged over the grid, the variance with the spread).
     std::vector<double> variance_likelihood_b;   // P(v_b | n_g), the posterior of v_g on the grid of variances (SI Eq. 34).
 };
 
@@ -43,6 +43,9 @@ struct GeneWorkspace
     std::vector<double> bin_ltq_c;               // x*_gc at the current grid point; MARG only.
     std::vector<double> ltq_spread_c;            // The spread of x*_gc(v_b) over the grid seen so far, in West's update; MARG only.
     std::vector<double> measured_ltq_spread_c;   // The same spread of x^m_gc(v_b); MARG only.
+    std::vector<double> signal_c;                // The signal s*_gc(v_b) = x*_gc(v_b) - mu_g(v_b) averaged over the grid seen so far; MARG only.
+    std::vector<double> signal_spread_c;         // The spread of s*_gc(v_b) over the grid seen so far; MARG only.
+    std::vector<double> signal_error_sq_c;       // epsilon_s,gc^2(v_b) averaged over the grid seen so far; MARG only.
 };
 
 // Fits one gene: the LTQ of every cell with its error bar, the measurement LTQs, the mean LTQ, the gene variance and the signal-to-noise.

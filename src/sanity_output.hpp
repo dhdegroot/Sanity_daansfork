@@ -29,7 +29,7 @@ enum class OutputField
     MeanLtq,            // mu_g, the mean LTQ of the gene (MARG: averaged over the grid).
     MeanLtqError,       // sigma_mu, the standard deviation of mu_g.
     GeneVariance,       // v_g, the gene variance.
-    SignalToNoise,      // The signal-to-noise of the gene: the root mean square over the cells of (x*_gc - mu_g) / epsilon_gc.
+    SignalToNoise,      // The signal-to-noise of the gene: the root mean square over the cells of (x*_gc - mu_g) / epsilon_s,gc.
     VarianceLikelihood  // P(v_b | n_g) on the grid of variances (SI Eq. 34).
 };
 

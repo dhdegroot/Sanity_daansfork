@@ -8,7 +8,8 @@ posterior LTQs, their variances, the gene mean and its variance, the measurement
 averages over the grid, and compares them with the -e 1 -npy output of the Sanity binary for all four variance
 methods. It also checks the identities the fit relies on: sum_c f*_c = 1, <x*> = log(n) - q, the closed-form posterior
 variances against the diagonal of the numerically inverted precision matrix, the closed-form covariance and the
-variance of the gene mean against the full inverse, and that L(v) equals the SI's L(v) up to a constant over the grid.
+variance of the gene mean against the full inverse, the variance of the signal x_c - <x> (the noise of the
+signal-to-noise) against the same inverse with the mean projected out, and that L(v) equals the SI's L(v) up to a constant over the grid.
 
 Usage: python3 compare_numpy_fit.py [--sanity ../bin/Sanity] [--counts matrix.tsv] [--keep]
 Without --counts a synthetic matrix of 24 genes x 60 cells is generated (deterministically). The script needs NumPy.
@@ -101,13 +102,19 @@ def estimates_at(counts, n, v, log_N, f):
     sigma_mu_sq = (mean_v / C) / (1 - mean_v / v)     # variance of the gene mean
     x_m = x + (x - mu) / (n * f * v)                  # measurement LTQ: the prior divided out
     x_m_err_sq = 1 / (n * f)                          # its variance
+    # The noise of the signal-to-noise: the posterior variance of the signal s_c = x_c - <x>, from its three terms
+    # Var(x_c) + Var(<x>) - 2 Cov(x_c, <x>), with the covariance the mean of a row of the covariance matrix.
+    # Sanity uses the closed form in the shrinkage factors instead.
+    cov_with_mean = v_c * v / (C * (v - mean_v))
+    eps_s_sq = eps_sq + sigma_mu_sq - 2 * cov_with_mean
+    signal = x - mu                                   # s*_c, the estimated signal
     return dict(x=x, eps_sq=eps_sq, x_m=x_m, x_m_err_sq=x_m_err_sq, mu=mu, sigma_mu_sq=sigma_mu_sq, v_c=v_c,
-                snr=signal_to_noise(x, mu, eps_sq))
+                signal=signal, eps_s_sq=eps_s_sq, snr=signal_to_noise(signal, eps_s_sq))
 
 
-def signal_to_noise(x, mu, eps_sq):
-    """Root mean square over the cells of the deviation from the gene mean in units of the posterior error bar."""
-    return np.sqrt(np.mean((x - mu) ** 2 / eps_sq))
+def signal_to_noise(signal, eps_s_sq):
+    """Root mean square over the cells of the signal (the deviation from the gene mean) in units of its posterior error bar."""
+    return np.sqrt(np.mean(signal ** 2 / eps_s_sq))
 
 
 def precision_matrix(n, v, f):
@@ -146,8 +153,11 @@ def fit_gene(counts, log_N, sum_N, grid, method):
         mu = (P_k * mu_k).sum()
         sigma_mu_sq = (P_k * (sig_k + (mu_k - mu) ** 2)).sum()
         v_report = (P_k * grid).sum()
+        # The signal and its variance are averaged over the grid like x and eps_sq.
+        signal = sum(P * e["signal"] for P, e in zip(P_k, per_bin))
+        eps_s_sq = sum(P * (e["eps_s_sq"] + (e["signal"] - signal) ** 2) for P, e in zip(P_k, per_bin))
         return dict(x=x, eps_sq=eps_sq, x_m=x_m, x_m_err_sq=x_m_err_sq, mu=mu, sigma_mu_sq=sigma_mu_sq,
-                    snr=signal_to_noise(x, mu, eps_sq), v=v_report, P=P_k, q_k=q_k, L_k=L_k)
+                    snr=signal_to_noise(signal, eps_s_sq), v=v_report, P=P_k, q_k=q_k, L_k=L_k)
     if method == "MLE":
         k = int(np.argmax(L_k))
     elif method == "MAP":
@@ -184,6 +194,16 @@ def check_identities(counts, log_N, sum_N, grid, report):
     report("covariance vs inv(M), max abs", np.abs(cov - cov_40).max(), 1e-8 * np.abs(cov).max())
     report("posterior variance vs diag inv(M), rel", (np.abs(np.diag(cov) - est["eps_sq"]) / np.diag(cov)).max(), 1e-8)
     report("variance of mean vs mean of inv(M), rel", abs(cov.sum() / C ** 2 - est["sigma_mu_sq"]) / est["sigma_mu_sq"], 1e-8)
+    # The variance of the signal x_c - <x>: the diagonal of the covariance matrix with the mean over the cells projected out.
+    centring = np.eye(C) - 1.0 / C
+    signal_cov = centring @ cov @ centring
+    report("signal variance vs centred inv(M), rel", (np.abs(np.diag(signal_cov) - est["eps_s_sq"]) / np.diag(signal_cov)).max(), 1e-8)
+    # The same variance in the shrinkage factors rho_c = 1 - v_c/v, the form Sanity computes.
+    rho = 1 - v_c / v
+    eps_s_sq_rho = v * (1 - rho) - (v / C) * (1 - rho ** 2 / rho.mean())
+    report("signal variance, shrinkage form, rel", (np.abs(eps_s_sq_rho - est["eps_s_sq"]) / est["eps_s_sq"]).max(), 1e-8)
+    # The variance of the signal is positive and below v (1 - 1/C) for every cell.
+    report("signal variance outside (0, v)", float(np.sum((est["eps_s_sq"] <= 0) | (est["eps_s_sq"] >= v))), 0.0)
     # L(v) minus the SI's L(v) is constant over the grid.
     diff = []
     for k, vk in enumerate(grid):
